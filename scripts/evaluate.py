@@ -25,7 +25,7 @@ from groundedqa.inference import generate, load_model, load_split, select
 from groundedqa.metrics import METRICS_VERSION, score_example, summarize_by_slice
 from groundedqa.parse import OUTPUT_FORMAT, parse_output
 from groundedqa.prompting import PROMPT_VERSION, image_kwargs
-from groundedqa.runs import Run, sha256_bytes
+from groundedqa.runs import Run, device_info, peak_memory, sha256_bytes
 from groundedqa.schema import Prediction, write_jsonl
 
 
@@ -48,6 +48,7 @@ def main() -> None:
     ) as run:
         examples = select(load_split(d["examples"], d["manifest"], d["split"]), d.get("per_slice"))
         root = Path(d["images_root"])
+        run.data["device"] = device_info(m["device"])
         model, processor = load_model(
             m["id"], m["revision"], m["dtype"], m["device"], m.get("cache_dir")
         )
@@ -126,6 +127,13 @@ def main() -> None:
                 "hit_max_new_tokens": sum(x["output_tokens"] >= g["max_new_tokens"] for x in gens),
             }
         )
+        run.data["memory"] = peak_memory(m["device"])
+        seconds = sum(x["batch_seconds"] / x["batch_size"] for x in gens)
+        run.data["timing"] = {
+            "generate_seconds_total": round(seconds, 2),
+            "seconds_per_example": round(seconds / max(1, len(gens)), 3),
+            "batch_size": g["batch_size"],
+        }
         run.data["outputs"] = {"dir": str(out_dir)}
 
     for r in metrics:

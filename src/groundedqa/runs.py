@@ -79,3 +79,37 @@ class Run:
         path = self.dir / "run.json"
         path.write_text(json.dumps(self.data, indent=2, sort_keys=True) + "\n")
         return path
+
+
+def device_info(device: str) -> dict:
+    """Accelerator details for the run manifest (CUDA name, capability, memory, versions)."""
+    import torch
+
+    info = {"device": device, "torch": torch.__version__}
+    if device.startswith("cuda") and torch.cuda.is_available():
+        idx = torch.device(device).index or 0
+        props = torch.cuda.get_device_properties(idx)
+        info.update(
+            {
+                "name": props.name,
+                "capability": ".".join(map(str, torch.cuda.get_device_capability(idx))),
+                "total_memory_gb": round(props.total_memory / 2**30, 2),
+                "device_count": torch.cuda.device_count(),
+                "cuda": torch.version.cuda,
+                "bf16_supported": torch.cuda.is_bf16_supported(),
+            }
+        )
+    elif device == "mps":
+        info["name"] = "Apple MPS"
+    return info
+
+
+def peak_memory(device: str) -> dict:
+    import torch
+
+    if device.startswith("cuda") and torch.cuda.is_available():
+        return {
+            "peak_allocated_gb": round(torch.cuda.max_memory_allocated() / 2**30, 3),
+            "peak_reserved_gb": round(torch.cuda.max_memory_reserved() / 2**30, 3),
+        }
+    return {}
