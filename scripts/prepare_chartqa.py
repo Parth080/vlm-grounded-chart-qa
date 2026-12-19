@@ -19,7 +19,7 @@ from collections import Counter
 from dataclasses import replace
 from pathlib import Path
 
-from groundedqa.data import chartqa, evidence
+from groundedqa.data import chartqa, evidence, probes
 from groundedqa.data.leakage import audit, exclusions
 from groundedqa.images import dhash
 from groundedqa.runs import Run, sha256_bytes
@@ -45,6 +45,24 @@ def label_evidence(root: Path, examples) -> list:
     return out
 
 
+def make_probes(root: Path, parents) -> list:
+    """One counterfactual probe per evidence-labeled parent where a safe swap exists."""
+    words: dict[str, str] = {}
+    out = []
+    for e in parents:
+        if not e.evidence:
+            continue
+        if e.source_id not in words:
+            name = e.image_path.rsplit("/", 1)[1]
+            header, rows = evidence.read_raw_table(chartqa.table_path(root, e.split, name))
+            ann = probes.load_annotation(chartqa.annotation_path(root, e.split, name))
+            words[e.source_id] = probes.chart_words(header, rows, ann)
+        probe = probes.make_probe(e, words[e.source_id])
+        if probe is not None:
+            out.append(probe)
+    return out
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--root", required=True, type=Path, help="unpacked 'ChartQA Dataset' folder")
@@ -61,7 +79,7 @@ def main() -> None:
         title_rule={"min_value_agreement": TITLE_MIN_AGREEMENT, "min_title_words": 4},
     ) as run:
         examples = label_evidence(args.root, chartqa.iter_examples(args.root))
-        n = write_jsonl(args.out / "examples.jsonl", examples)
+        n = len(examples)
 
         imgname = {e.source_id: e.image_path.rsplit("/", 1)[1] for e in examples}
         split_of = {e.source_id: e.split for e in examples}
@@ -86,6 +104,10 @@ def main() -> None:
             chartqa.same_title_groups(args.root, charts, TITLE_MIN_AGREEMENT),
         )
         excluded = exclusions(report)
+        kept = [e for e in examples if f"{e.split}:{e.source_id}" not in excluded]
+        probe_rows = make_probes(args.root, kept)
+        examples = examples + probe_rows
+        write_jsonl(args.out / "examples.jsonl", examples)
 
         buf = io.StringIO()
         w = csv.writer(buf, lineterminator="\n")
@@ -123,7 +145,6 @@ def main() -> None:
         def slice_counts(rows):
             return dict(sorted(Counter(f"{e.split}/{e.question_source}" for e in rows).items()))
 
-        kept = [e for e in examples if f"{e.split}:{e.source_id}" not in excluded]
         summary = {
             "dataset": chartqa.REPO_ID,
             "revision": chartqa.REVISION,
@@ -153,6 +174,13 @@ def main() -> None:
                     for split in ("train", "val", "test")
                 },
             },
+            "probes": {
+                "method": probes.VERSION,
+                "parents_eligible": sum(bool(e.evidence) for e in kept),
+                "by_split_and_category": dict(
+                    sorted(Counter(f"{e.split}/{e.probe_category}" for e in probe_rows).items())
+                ),
+            },
             "excluded_charts": excluded,
             "leakage": report.to_dict(),
         }
@@ -174,6 +202,7 @@ def main() -> None:
             "near_duplicate_pairs_for_review": len(report.near_duplicates),
             "excluded_charts": len(excluded),
             "excluded_examples": n - len(kept),
+            "probes": len(probe_rows),
         }
         run.data["manifest_sha256"] = summary["manifest_sha256"]
 
