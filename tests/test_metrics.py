@@ -88,6 +88,8 @@ def test_evidence_matching_rules():
     assert not evidence_matches([Evidence("Revenue", "2019", "48")], gold)  # wrong value
     assert evidence_matches([Evidence("anything", "2019", "42.3")], (Evidence("", "2019", "42.3"),))
     assert not evidence_matches([], gold)
+    forecast = (Evidence("", "2018*", "11%"),)
+    assert evidence_matches([Evidence("", "2018", "11")], forecast)
 
 
 def test_evidence_is_scored_only_when_labeled():

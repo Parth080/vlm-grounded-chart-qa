@@ -14,7 +14,8 @@ Unanswerable probes:
 
 Evidence (answerable examples with labeled evidence only):
 - evidence_accuracy: answered, and every labeled evidence item is matched by a cited item:
-  same category, same value (relaxed_norm rules), and same series when the label names one.
+  same category (ignoring a trailing forecast "*"), same value (relaxed_norm rules), and same
+  series when the label names one.
 
 All examples:
 - invalid_output_rate: output could not be parsed.
@@ -62,7 +63,9 @@ def evidence_matches(cited: list[Evidence], gold: tuple[Evidence, ...]) -> bool:
     def match(c: Evidence, g: Evidence) -> bool:
         if g.series and _norm(c.series) != _norm(g.series):
             return False
-        return relaxed_norm(c.category, g.category) and relaxed_norm(c.value, g.value)
+        # A trailing "*" marks forecasts on Statista charts; it is not part of the category.
+        category_ok = relaxed_norm(c.category.rstrip(" *"), g.category.rstrip(" *"))
+        return category_ok and relaxed_norm(c.value, g.value)
 
     return bool(gold) and all(any(match(c, g) for c in cited) for g in gold)
 

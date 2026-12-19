@@ -16,9 +16,10 @@ import csv
 import io
 import json
 from collections import Counter
+from dataclasses import replace
 from pathlib import Path
 
-from groundedqa.data import chartqa
+from groundedqa.data import chartqa, evidence
 from groundedqa.data.leakage import audit, exclusions
 from groundedqa.images import dhash
 from groundedqa.runs import Run, sha256_bytes
@@ -27,6 +28,21 @@ from groundedqa.schema import write_jsonl
 HASH_SIZE = 16  # 256-bit dHash
 NEAR_DUP_THRESHOLD = 6  # bits
 TITLE_MIN_AGREEMENT = 0.5  # share of table cells that must match for same-title charts
+
+
+def label_evidence(root: Path, examples) -> list:
+    """Attach single-cell evidence labels where the labeling rule applies."""
+    tables: dict[str, tuple[list[str], list[list[str]]]] = {}
+    out = []
+    for e in examples:
+        if e.source_id not in tables:
+            name = e.image_path.rsplit("/", 1)[1]
+            tables[e.source_id] = evidence.read_raw_table(chartqa.table_path(root, e.split, name))
+        ev = evidence.single_cell_evidence(
+            e.question, e.answers[0], *tables[e.source_id], evidence.chart_family(e.source_id)
+        )
+        out.append(replace(e, evidence=ev, evidence_method=evidence.METHOD) if ev else e)
+    return out
 
 
 def main() -> None:
@@ -44,7 +60,7 @@ def main() -> None:
         near_dup={"hash": f"dhash-{HASH_SIZE * HASH_SIZE}bit", "threshold": NEAR_DUP_THRESHOLD},
         title_rule={"min_value_agreement": TITLE_MIN_AGREEMENT, "min_title_words": 4},
     ) as run:
-        examples = list(chartqa.iter_examples(args.root))
+        examples = label_evidence(args.root, chartqa.iter_examples(args.root))
         n = write_jsonl(args.out / "examples.jsonl", examples)
 
         imgname = {e.source_id: e.image_path.rsplit("/", 1)[1] for e in examples}
@@ -80,13 +96,24 @@ def main() -> None:
                 "source_id",
                 "question_source",
                 "image_sha256",
+                "chart_family",
+                "evidence_labeled",
                 "exclude_reason",
             ]
         )
         for e in examples:
             reason = excluded.get(f"{e.split}:{e.source_id}", "")
             w.writerow(
-                [e.example_id, e.split, e.source_id, e.question_source, e.image_sha256, reason]
+                [
+                    e.example_id,
+                    e.split,
+                    e.source_id,
+                    e.question_source,
+                    e.image_sha256,
+                    evidence.chart_family(e.source_id),
+                    int(bool(e.evidence)),
+                    reason,
+                ]
             )
         manifest = buf.getvalue().encode()
         args.manifests.mkdir(parents=True, exist_ok=True)
@@ -111,6 +138,21 @@ def main() -> None:
             "examples_by_slice": slice_counts(examples),
             "kept_examples_by_slice": slice_counts(kept),
             "tables_without_data_rows": sum(d is None for d in tables.values()),
+            "evidence_labels": {
+                "method": evidence.METHOD,
+                "trusted_families": sorted(evidence.TRUSTED_FAMILIES),
+                "labeled_by_slice": slice_counts([e for e in kept if e.evidence]),
+                "questions_by_family": {
+                    split: dict(
+                        sorted(
+                            Counter(
+                                evidence.chart_family(e.source_id) for e in kept if e.split == split
+                            ).items()
+                        )
+                    )
+                    for split in ("train", "val", "test")
+                },
+            },
             "excluded_charts": excluded,
             "leakage": report.to_dict(),
         }
