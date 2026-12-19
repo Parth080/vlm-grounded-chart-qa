@@ -22,7 +22,8 @@ import time
 from importlib import metadata
 from pathlib import Path
 
-CODE_DATASET = "groundedqa-code"
+PREFIX = "vlm-adapters"
+CODE_DATASET = f"{PREFIX}-code"
 STAGING = Path("artifacts/kaggle")
 # Libraries installed on Kaggle at the versions used locally. Torch stays as Kaggle ships it;
 # training jobs add their libraries with --extra (kept out of evaluation jobs so pip cannot
@@ -92,7 +93,7 @@ def push_kernel(
         "__PIP_PINS__", json.dumps(pins)
     )
     (folder / "runner.py").write_text(runner)
-    slug = f"groundedqa-{job}"
+    slug = f"{PREFIX}-{job}"
     meta = {
         "id": f"{user}/{slug}",
         "title": slug,
@@ -123,7 +124,7 @@ def main() -> None:
     ap.add_argument("--extra", nargs="*", default=[], help="extra pinned libraries, e.g. peft trl")
     args = ap.parse_args()
     load_credentials()
-    kernel = f"{args.user}/groundedqa-{args.job}"
+    kernel = f"{args.user}/{PREFIX}-{args.job}"
 
     if args.action == "submit":
         if not args.config:
