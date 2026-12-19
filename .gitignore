@@ -1,0 +1,25 @@
+# Large or generated outputs (corpora, weights, checkpoints, raw runs)
+artifacts/
+*.safetensors
+*.bin
+*.pt
+*.ckpt
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Secrets and local env
+.env
+.env.*
+kaggle.json
+
+# OS / editors
+.DS_Store
+.vscode/
+.idea/
