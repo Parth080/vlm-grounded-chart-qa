@@ -46,7 +46,7 @@ if modal.is_local() and os.environ.get("MODAL_PROFILE") != PROFILE:
 app = modal.App(APP)
 volume = modal.Volume.from_name(APP, create_if_missing=True)
 
-_SKIP = ["**/__pycache__", "**/*.pyc"]
+_SKIP = ["**/__pycache__", "**/*.pyc", "**/.DS_Store"]
 image = (
     modal.Image.debian_slim(python_version="3.13")
     .apt_install("unzip")

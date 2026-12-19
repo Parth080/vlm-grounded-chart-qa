@@ -59,7 +59,7 @@ INSTRUCTION_V3 = (
 )
 
 PROMPTS = {"prompt/v1": INSTRUCTION_V1, "prompt/v2": INSTRUCTION_V2, "prompt/v3": INSTRUCTION_V3}
-PROMPT_VERSION = "prompt/v2"  # placeholder default; every config names its prompt
+PROMPT_VERSION = "prompt/v3"  # chosen on validation; every config also names its prompt
 
 
 def user_message(question: str, prompt: str = PROMPT_VERSION) -> dict:

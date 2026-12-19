@@ -1,7 +1,7 @@
 # Load-and-evaluate check of the QLoRA smoke adapter (validation sample). Not a result.
 stage: smoke-sft-t4-eval
 
-prompt: prompt/v2 # must match the prompt the adapter was trained with
+prompt: prompt/v3 # must match the prompt the adapter was trained with
 
 model:
   id: Qwen/Qwen3-VL-2B-Instruct

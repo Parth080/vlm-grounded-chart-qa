@@ -2,7 +2,7 @@
 # in the Modal Volume and resume in a fresh container, then load-and-evaluate. Not a training run.
 stage: smoke-sft-t4
 
-prompt: prompt/v2 # pipeline check; the training prompt is chosen on validation separately
+prompt: prompt/v3 # chosen on validation (prompt-select runs)
 
 model:
   id: Qwen/Qwen3-VL-2B-Instruct
