@@ -1,0 +1,27 @@
+# Baseline: the untrained model on the full test split and its probes (Kaggle, 2x T4).
+# These generation settings are frozen for every checkpoint compared (base, SFT, SFT+DPO).
+stage: baseline-test
+
+model:
+  id: Qwen/Qwen3-VL-2B-Instruct
+  revision: 89644892e4d85e24eaac8bacfd4f463576704203
+  dtype: float16 # T4 (compute capability 7.5) has no native BF16
+  device: cuda:0 # one process per GPU; each sees its GPU as cuda:0
+  cache_dir: /tmp/hf_cache
+
+data:
+  examples: /tmp/data/chartqa/examples.jsonl
+  manifest: data/manifests/chartqa_splits.csv
+  images_root: /tmp/chartqa/ChartQA Dataset
+  split: test
+  per_slice: null # every test question (2,500) and probe (512)
+
+generation:
+  max_new_tokens: 384 # longest base reply in the T4 smoke run was 284 tokens
+  batch_size: 8 # peak memory was 5.0 GB at batch size 4
+
+image:
+  max_tokens: null # model default
+
+checks:
+  blank_image: 20

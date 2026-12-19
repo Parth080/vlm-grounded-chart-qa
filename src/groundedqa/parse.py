@@ -9,11 +9,14 @@ or, when the chart does not contain the answer:
 
     {"answer": null, "abstain": true, "evidence": []}
 
-Parsing rules (version `output/v1`):
+Parsing rules (version `output/v2`; v2 adds the null-word rule below and reports unclosed objects
+as such rather than as truncated):
 - `<think>...</think>` blocks and Markdown code fences are removed first.
 - If the text contains a JSON object, the first complete one is parsed strictly. A malformed,
   inconsistent or unfinished (truncated) object is a parse failure; it is never re-read as
   free text.
+- When `abstain` is true, an answer written as the word "null", "none" or "n/a" (as a string) is
+  read as null.
 - Otherwise the text is read as a plain answer (mode `text_fallback`), with no evidence. It
   counts as an abstention when it matches a refusal phrase. This mode exists so models that
   ignore the format can still be scored; its use is counted.
@@ -27,7 +30,9 @@ from dataclasses import dataclass, field
 
 from groundedqa.schema import Evidence
 
-OUTPUT_FORMAT = "output/v1"
+OUTPUT_FORMAT = "output/v2"
+
+_NULL_WORDS = {"null", "none", "n/a"}
 
 _THINK = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
 _FENCE = re.compile(r"```(?:json)?\s*(.*?)```", re.DOTALL | re.IGNORECASE)
@@ -100,6 +105,8 @@ def _from_json(obj: dict) -> Parsed:
         abstain = obj.get("abstain")
         if not isinstance(abstain, bool):
             raise ValueError("'abstain' must be true or false")
+        if abstain and answer is not None and answer.lower() in _NULL_WORDS:
+            answer = None
         raw_evidence = obj.get("evidence", [])
         if not isinstance(raw_evidence, list):
             raise ValueError("'evidence' must be a list")
@@ -132,7 +139,7 @@ def parse_output(raw: str) -> Parsed:
 
     span, complete = _first_json_object(text)
     if not complete:
-        return Parsed(False, "json", error="incomplete JSON object (output may be truncated)")
+        return Parsed(False, "json", error="unclosed JSON object (malformed or truncated)")
     if span is not None:
         try:
             return _from_json(json.loads(span))

@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import time
 from pathlib import Path
 
 import yaml
@@ -32,13 +33,18 @@ from groundedqa.schema import Prediction, write_jsonl
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--config", required=True, type=Path)
+    ap.add_argument("--shard", default="0/1", help="K/N: evaluate every N-th example from K")
+    ap.add_argument("--run-dir-file", type=Path, help="write the run directory path here")
     args = ap.parse_args()
+    shard, num_shards = (int(x) for x in args.shard.split("/"))
     cfg_bytes = args.config.read_bytes()
     cfg = yaml.safe_load(cfg_bytes)
     m, d, g, img = cfg["model"], cfg["data"], cfg["generation"], cfg.get("image", {})
 
+    stage = cfg["stage"] if num_shards == 1 else f"{cfg['stage']}-shard{shard}of{num_shards}"
     with Run(
-        cfg["stage"],
+        stage,
+        shard=args.shard,
         config=cfg,
         config_path=str(args.config),
         config_sha256=sha256_bytes(cfg_bytes),
@@ -47,6 +53,7 @@ def main() -> None:
         metrics_version=METRICS_VERSION,
     ) as run:
         examples = select(load_split(d["examples"], d["manifest"], d["split"]), d.get("per_slice"))
+        examples = examples[shard::num_shards]
         root = Path(d["images_root"])
         run.data["device"] = device_info(m["device"])
         model, processor = load_model(
@@ -56,6 +63,7 @@ def main() -> None:
 
         gens, preds = [], []
         bs = g["batch_size"]
+        wall_start = time.perf_counter()
         for i in range(0, len(examples), bs):
             chunk = examples[i : i + bs]
             batch = [(e, Image.open(root / e.image_path).convert("RGB")) for e in chunk]
@@ -78,6 +86,7 @@ def main() -> None:
                 )
             print(f"{min(i + bs, len(examples))}/{len(examples)}", flush=True)
 
+        wall_seconds = time.perf_counter() - wall_start
         scores = [score_example(e, p) for e, p in zip(examples, preds, strict=True)]
         metrics = [{"run_id": run.run_id, **r} for r in summarize_by_slice(scores)]
 
@@ -96,7 +105,7 @@ def main() -> None:
             w.writerows(metrics)
 
         checks = cfg.get("checks", {})
-        if checks.get("blank_image"):
+        if checks.get("blank_image") and shard == 0:
             n = checks["blank_image"]
             pairs = []
             for e in [x for x in examples if x.answerable][:n]:
@@ -133,6 +142,7 @@ def main() -> None:
             "generate_seconds_total": round(seconds, 2),
             "seconds_per_example": round(seconds / max(1, len(gens)), 3),
             "batch_size": g["batch_size"],
+            "wall_seconds": round(wall_seconds, 2),  # generation loop, including image loading
         }
         run.data["outputs"] = {"dir": str(out_dir)}
 
@@ -140,6 +150,8 @@ def main() -> None:
         if r["slice"].endswith("/all"):
             print(f"{r['metric']:26s} {r['version']:20s} {r['numerator']}/{r['denominator']}")
     print(f"run: {run.dir}")
+    if args.run_dir_file:
+        args.run_dir_file.write_text(str(run.dir))
 
 
 if __name__ == "__main__":

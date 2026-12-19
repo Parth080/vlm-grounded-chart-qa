@@ -56,7 +56,7 @@ def test_braces_inside_strings_do_not_break_extraction():
         ('{"answer": "7", "abstain": false, "evidence": {"category": "x"}}', "must be a list"),
         ('{"answer": "7", "abstain": false, "evidence": [{"value": 1}]}', "need 'category'"),
         ('{"answer": ["7"], "abstain": false}', "string or number"),
-        ('{"answer": "7", "abstain": false', "incomplete JSON"),
+        ('{"answer": "7", "abstain": false', "unclosed JSON"),
         ('{"answer": "7", "abstain": fals}', "invalid JSON"),
         ("   ", "empty output"),
     ],
@@ -99,4 +99,23 @@ def test_cut_off_reply_is_reported_as_truncated_not_parsed_from_inside():
         '[{"series": "A", "category": "x", "value": "1"}, {"series":'
     )
     p = parse_output(raw)
-    assert not p.parse_ok and "truncated" in p.error
+    assert not p.parse_ok and "unclosed" in p.error
+
+
+@pytest.mark.parametrize("word", ["null", "None", "n/a"])
+def test_null_word_answer_with_abstain_is_an_abstention(word):
+    p = parse_output(f'{{"answer": "{word}", "abstain": true, "evidence": []}}')
+    assert p.parse_ok and p.abstain and p.answer is None
+
+
+def test_null_word_is_a_real_answer_when_not_abstaining():
+    p = parse_output('{"answer": "None", "abstain": false, "evidence": []}')
+    assert p.parse_ok and p.answer == "None"
+
+
+def test_brace_inside_a_value_leaves_the_object_unclosed():
+    raw = (
+        '{"answer": "4400", "abstain": false, "evidence": [{"category": "2020", "value": "4400}"]}'
+    )
+    p = parse_output(raw)
+    assert not p.parse_ok and "unclosed" in p.error
