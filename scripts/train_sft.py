@@ -157,6 +157,7 @@ def main() -> None:
                         folder_path=str(ckpt),
                         path_in_repo=f"{hub['path']}/last",
                         delete_patterns=["*"],
+                        ignore_patterns=["README.md"],  # PEFT's placeholder card
                         commit_message=f"{cfg['stage']}: checkpoint at step {state.global_step}",
                     )
                 stop = args.stop_after_step
@@ -207,6 +208,7 @@ def main() -> None:
         if trainer.state.global_step >= trainer.state.max_steps:
             adapter_dir = run.dir / "adapter"
             model.save_pretrained(adapter_dir)
+            (adapter_dir / "README.md").unlink(missing_ok=True)  # PEFT's placeholder card
             (adapter_dir / "TRAINING.json").write_text(
                 json.dumps(
                     {
