@@ -110,7 +110,10 @@ def push_kernel(
     out = kaggle(
         "kernels", "push", "-p", str(folder), "--accelerator", "NvidiaTeslaT4", "-t", str(timeout)
     )
-    print(out.stdout.strip())
+    text = (out.stdout + out.stderr).strip()
+    print(text)
+    if "successfully pushed" not in text.lower():
+        raise SystemExit(f"kernel push failed: {text}")
 
 
 def main() -> None:
