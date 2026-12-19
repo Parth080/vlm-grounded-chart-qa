@@ -19,9 +19,9 @@ import json
 import time
 from pathlib import Path
 
-import yaml
 from PIL import Image
 
+from groundedqa.config import load_config
 from groundedqa.inference import generate, load_model, load_split, select
 from groundedqa.metrics import METRICS_VERSION, score_example, summarize_by_slice
 from groundedqa.parse import OUTPUT_FORMAT, parse_output
@@ -37,8 +37,7 @@ def main() -> None:
     ap.add_argument("--run-dir-file", type=Path, help="write the run directory path here")
     args = ap.parse_args()
     shard, num_shards = (int(x) for x in args.shard.split("/"))
-    cfg_bytes = args.config.read_bytes()
-    cfg = yaml.safe_load(cfg_bytes)
+    cfg_bytes, cfg = load_config(args.config)
     m, d, g, img = cfg["model"], cfg["data"], cfg["generation"], cfg.get("image", {})
     prompt = cfg.get("prompt", "prompt/v1")  # configs written before prompt/v2 used v1
 

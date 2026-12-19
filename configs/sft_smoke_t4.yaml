@@ -1,5 +1,5 @@
-# QLoRA SFT smoke test on a Kaggle T4: 4-bit loading, FP16 loss scaling, peak memory, Hub
-# checkpoint upload and resume in a fresh process, then load-and-evaluate. Not a training run.
+# QLoRA SFT smoke test on a T4 (Modal): 4-bit loading, FP16 loss scaling, peak memory, checkpoints
+# in the Modal Volume and resume in a fresh container, then load-and-evaluate. Not a training run.
 stage: smoke-sft-t4
 
 prompt: prompt/v2 # pipeline check; the training prompt is chosen on validation separately
@@ -9,7 +9,6 @@ model:
   revision: 89644892e4d85e24eaac8bacfd4f463576704203
   dtype: float16
   device: cuda:0
-  cache_dir: /tmp/hf_cache
 
 lora:
   r: 16
@@ -17,9 +16,9 @@ lora:
   dropout: 0.05
 
 data:
-  examples: /tmp/data/chartqa/examples.jsonl
+  examples: ${DATA_DIR}/data/chartqa/examples.jsonl
   manifest: data/manifests/chartqa_splits.csv
-  images_root: /tmp/chartqa/ChartQA Dataset
+  images_root: ${DATA_DIR}/raw/chartqa/ChartQA Dataset
   split: train
   mix: {n_probes: 40, n_labeled: 40, n_human: 40, n_unlabeled: 40}
 
@@ -40,8 +39,5 @@ train:
   epochs: 1
   logging_steps: 1
   save_steps: 5
-  output_dir: /kaggle/working/checkpoints/smoke-sft-t4
+  output_dir: ${DATA_DIR}/artifacts/checkpoints/smoke-sft-t4
 
-hub:
-  repo: Parth0124/vlm-grounded-chart-qa
-  path: checkpoints/smoke-sft-t4

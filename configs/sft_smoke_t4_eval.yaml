@@ -8,13 +8,12 @@ model:
   revision: 89644892e4d85e24eaac8bacfd4f463576704203
   dtype: float16
   device: cuda:0
-  cache_dir: /tmp/hf_cache
-  adapter: /kaggle/working/checkpoints/smoke-sft-t4/final_adapter
+  adapter: ${DATA_DIR}/artifacts/checkpoints/smoke-sft-t4/final_adapter
 
 data:
-  examples: /tmp/data/chartqa/examples.jsonl
+  examples: ${DATA_DIR}/data/chartqa/examples.jsonl
   manifest: data/manifests/chartqa_splits.csv
-  images_root: /tmp/chartqa/ChartQA Dataset
+  images_root: ${DATA_DIR}/raw/chartqa/ChartQA Dataset
   split: val
   per_slice: 20
 

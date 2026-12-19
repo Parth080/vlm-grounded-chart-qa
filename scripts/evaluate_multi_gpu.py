@@ -19,8 +19,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-import yaml
-
+from groundedqa.config import load_config
 from groundedqa.inference import load_split, select
 from groundedqa.metrics import METRICS_VERSION, score_example, summarize_by_slice
 from groundedqa.parse import OUTPUT_FORMAT
@@ -41,8 +40,7 @@ def main() -> None:
     if n < 1:
         raise SystemExit("no CUDA devices")
 
-    cfg_bytes = args.config.read_bytes()
-    cfg = yaml.safe_load(cfg_bytes)
+    cfg_bytes, cfg = load_config(args.config)
     d = cfg["data"]
     tmp = Path("artifacts/tmp")
     tmp.mkdir(parents=True, exist_ok=True)

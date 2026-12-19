@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import platform
 import subprocess
 import sys
@@ -28,7 +29,11 @@ def git_state(cwd: str | Path = ".") -> dict:
             ["git", *args], cwd=cwd, capture_output=True, text=True, check=False
         ).stdout.strip()
 
-    return {"commit": run("rev-parse", "HEAD") or None, "dirty": bool(run("status", "--porcelain"))}
+    commit = run("rev-parse", "HEAD") or None
+    if commit is None and os.environ.get("GIT_COMMIT"):
+        # Remote containers get a committed tree without .git; the launcher passes the commit.
+        return {"commit": os.environ["GIT_COMMIT"], "dirty": False, "source": "GIT_COMMIT"}
+    return {"commit": commit, "dirty": bool(run("status", "--porcelain"))}
 
 
 def package_versions() -> dict[str, str | None]:

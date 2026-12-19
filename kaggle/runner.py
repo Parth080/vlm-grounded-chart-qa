@@ -22,7 +22,7 @@ CHARTQA_REVISION = "af8b6f5c08c95085271561c2a3f9d15f2b5a9031"
 CHARTQA_ZIP_SHA256 = "1bf310e5a51101681495c4a24f4f29d22c4f70b52df24e2e4feb0d79cae3c160"
 
 REPO = Path("/kaggle/working/repo")
-RAW = Path("/tmp/chartqa")
+RAW = Path("/tmp/raw/chartqa")  # matches ${DATA_DIR}/raw/chartqa with DATA_DIR=/tmp
 
 
 def sh(*args: str, cwd: Path | None = None) -> None:
@@ -64,6 +64,8 @@ def load_hf_token() -> None:
 
 
 def main() -> None:
+    os.environ.setdefault("DATA_DIR", "/tmp")  # configs refer to ${DATA_DIR}
+    os.environ.setdefault("HF_HOME", "/tmp/hf_home")
     bundles = glob.glob("/kaggle/input/**/code.bundle", recursive=True)
     if len(bundles) != 1:
         sh("find", "/kaggle/input", "-maxdepth", "4")

@@ -20,8 +20,7 @@ import shutil
 import time
 from pathlib import Path
 
-import yaml
-
+from groundedqa.config import load_config
 from groundedqa.inference import load_split
 from groundedqa.prompting import IGNORE_INDEX, image_kwargs
 from groundedqa.runs import Run, device_info, peak_memory, sha256_bytes
@@ -76,8 +75,7 @@ def main() -> None:
         help="delete local checkpoints first, so resuming must come from the Hub (recovery test)",
     )
     args = ap.parse_args()
-    cfg_bytes = args.config.read_bytes()
-    cfg = yaml.safe_load(cfg_bytes)
+    cfg_bytes, cfg = load_config(args.config)
     m, d, t, img, hub = (
         cfg["model"],
         cfg["data"],
