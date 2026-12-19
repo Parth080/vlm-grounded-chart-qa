@@ -1,0 +1,107 @@
+"""Sync everything the project creates to its Hugging Face repo (one repo for model and data).
+
+    uv run python scripts/sync_hf.py --repo USER/vlm-grounded-chart-qa [--dry-run]
+
+Uploads:
+    README.md        repo card (from hf/README.md)
+    data/            probes, evidence labels, split manifest, audit, data card
+    reviews/         manual review records (from data/reviews/)
+    runs/<run_id>/   every run in artifacts/runs with a status in hf/run_notes.yaml
+    runs/INDEX.md    run status table
+
+Remote files under data/, reviews/ and runs/ that no longer exist locally are removed. A run
+without a status note stops the sync, so nothing is uploaded unlabeled. Files are checked for
+local absolute paths and credentials before upload.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import shutil
+from pathlib import Path
+
+import yaml
+
+from groundedqa.hf_export import export_data
+
+STAGING = Path("artifacts/hf_repo")
+FORBIDDEN = re.compile(r"KGAT_[A-Za-z0-9]+|hf_[A-Za-z0-9]{20,}|/Users/[^/\s\"']+")
+
+
+def build(runs_dir: Path, notes_path: Path) -> list[str]:
+    shutil.rmtree(STAGING, ignore_errors=True)
+    STAGING.mkdir(parents=True)
+    shutil.copy("hf/README.md", STAGING / "README.md")
+    counts = export_data(
+        Path("artifacts/data/chartqa/examples.jsonl"), Path("data/manifests"), STAGING / "data"
+    )
+    shutil.copytree("data/reviews", STAGING / "reviews")
+
+    notes = yaml.safe_load(notes_path.read_text()) or {}
+    runs = sorted(p.name for p in runs_dir.iterdir() if (p / "run.json").is_file())
+    missing = [r for r in runs if r not in notes]
+    if missing:
+        raise SystemExit(f"runs without a status in {notes_path}: {missing}")
+    rows = ["| Run | Stage | Status | Commit | Note |", "|---|---|---|---|---|"]
+    for run_id in runs:
+        shutil.copytree(runs_dir / run_id, STAGING / "runs" / run_id)
+        meta = json.loads((runs_dir / run_id / "run.json").read_text())
+        commit = (meta.get("git") or {}).get("commit") or ""
+        dirty = " (uncommitted changes)" if (meta.get("git") or {}).get("dirty") else ""
+        n = notes[run_id]
+        rows.append(
+            f"| `{run_id}` | {meta.get('stage', '')} | {n['status']} | "
+            f"`{commit[:8]}`{dirty} | {n['note']} |"
+        )
+    (STAGING / "runs" / "INDEX.md").write_text(
+        "# Runs\n\nStatus: **current** is the run behind the committed artifacts; **superseded** "
+        "runs used an earlier version of the pipeline; **pipeline-check** runs test the code path "
+        "and are not results; **result** runs back reported numbers.\n\n" + "\n".join(rows) + "\n"
+    )
+    print(f"staged: {counts}, {len(runs)} runs")
+    return runs
+
+
+def scan() -> None:
+    bad = []
+    for path in STAGING.rglob("*"):
+        if path.is_file() and path.suffix in {".json", ".jsonl", ".md", ".csv", ".yaml", ".txt"}:
+            for m in FORBIDDEN.finditer(path.read_text(errors="ignore")):
+                bad.append(f"{path.relative_to(STAGING)}: {m.group(0)[:12]}…")
+    if bad:
+        raise SystemExit("refusing to upload; sensitive strings found:\n" + "\n".join(bad[:20]))
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--repo", required=True)
+    ap.add_argument("--runs", type=Path, default=Path("artifacts/runs"))
+    ap.add_argument("--notes", type=Path, default=Path("hf/run_notes.yaml"))
+    ap.add_argument("--dry-run", action="store_true")
+    args = ap.parse_args()
+
+    build(args.runs, args.notes)
+    scan()
+    if args.dry_run:
+        print(f"dry run: staged in {STAGING}, nothing uploaded")
+        return
+
+    from huggingface_hub import HfApi
+
+    api = HfApi()
+    api.upload_folder(
+        repo_id=args.repo,
+        repo_type="model",
+        folder_path=str(STAGING),
+        commit_message="Sync data, reviews and runs",
+        delete_patterns=["data/**", "reviews/**", "runs/**"],
+    )
+    info = api.model_info(args.repo)
+    n_files = len(info.siblings)
+    print(f"synced https://huggingface.co/{args.repo} (private={info.private}, files={n_files})")
+
+
+if __name__ == "__main__":
+    main()
