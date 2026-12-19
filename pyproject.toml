@@ -1,0 +1,46 @@
+[project]
+name = "groundedqa"
+version = "0.1.0"
+description = "Grounded chart QA with a compact vision-language model: answer, cite evidence, abstain when the chart lacks the answer."
+readme = "README.md"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "datasets",
+    "huggingface-hub",
+    "numpy",
+    "pillow",
+    "pyyaml",
+]
+
+[project.optional-dependencies]
+# Model loading, training and local inference (Mac for CPU/MPS checks, Kaggle T4 for real runs).
+train = [
+    "accelerate",
+    "peft",
+    "torch",
+    "torchvision",
+    "transformers",
+    "trl",
+]
+
+[dependency-groups]
+dev = [
+    "kaggle",
+    "pytest",
+    "ruff",
+    "six>=1.17.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/groundedqa"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"

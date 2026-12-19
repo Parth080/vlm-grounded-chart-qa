@@ -16,6 +16,7 @@ __pycache__/
 
 # Secrets and local env
 .env
+env
 .env.*
 kaggle.json
 
