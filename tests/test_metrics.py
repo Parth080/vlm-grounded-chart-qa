@@ -85,6 +85,10 @@ def test_evidence_matching_rules():
     assert evidence_matches([Evidence("x", "2018", "1"), Evidence("Revenue", "2019", "42")], gold)
     assert not evidence_matches([Evidence("Revenue", "2020", "42.3")], gold)  # wrong year
     assert not evidence_matches([Evidence("Profit", "2019", "42.3")], gold)  # wrong series
+    assert evidence_matches([Evidence("2019", "Revenue", "42.3")], gold)  # fields swapped
+    single = (Evidence("", "Slovenia", "1"),)
+    assert evidence_matches([Evidence("Slovenia", "value", "1")], single)  # row label in series
+    assert not evidence_matches([Evidence("Albania", "value", "1")], single)
     assert not evidence_matches([Evidence("Revenue", "2019", "48")], gold)  # wrong value
     assert evidence_matches([Evidence("anything", "2019", "42.3")], (Evidence("", "2019", "42.3"),))
     assert not evidence_matches([], gold)
@@ -125,11 +129,11 @@ def test_summary_counts_and_denominators():
     rows = {(r["metric"], r["version"]): r for r in summarize(scores)}
     acc = rows[("accuracy", "relaxed_norm/v1")]
     assert (acc["numerator"], acc["denominator"]) == (1, 4)
-    assert rows[("false_refusal_rate", "metrics/v1")]["numerator"] == 1
-    assert rows[("hallucination_rate", "metrics/v1")]["value"] == 0.5
-    assert rows[("abstention_rate", "metrics/v1")]["value"] == 0.5
-    assert rows[("invalid_output_rate", "metrics/v1")]["numerator"] == 1
-    assert ("evidence_accuracy", "metrics/v1") not in rows  # no labeled evidence: no row
+    assert rows[("false_refusal_rate", "metrics/v2")]["numerator"] == 1
+    assert rows[("hallucination_rate", "metrics/v2")]["value"] == 0.5
+    assert rows[("abstention_rate", "metrics/v2")]["value"] == 0.5
+    assert rows[("invalid_output_rate", "metrics/v2")]["numerator"] == 1
+    assert ("evidence_accuracy", "metrics/v2") not in rows  # no labeled evidence: no row
 
 
 def test_slices_include_probe_categories_and_split_totals():

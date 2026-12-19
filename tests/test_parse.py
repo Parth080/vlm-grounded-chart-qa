@@ -55,7 +55,8 @@ def test_braces_inside_strings_do_not_break_extraction():
         ('{"answer": "", "abstain": false}', "answer is empty"),
         ('{"answer": "7", "abstain": false, "evidence": {"category": "x"}}', "must be a list"),
         ('{"answer": "7", "abstain": false, "evidence": [{"value": 1}]}', "need 'category'"),
-        ('{"answer": ["7"], "abstain": false}', "string or number"),
+        ('{"answer": {"a": 1}, "abstain": false}', "string or number"),
+        ('{"answer": [["7"]], "abstain": false}', "string or number"),
         ('{"answer": "7", "abstain": false', "unclosed JSON"),
         ('{"answer": "7", "abstain": fals}', "invalid JSON"),
         ("   ", "empty output"),
@@ -119,3 +120,11 @@ def test_brace_inside_a_value_leaves_the_object_unclosed():
     )
     p = parse_output(raw)
     assert not p.parse_ok and "unclosed" in p.error
+
+
+def test_list_answer_uses_chartqa_list_form_and_scores():
+    from groundedqa.answers import relaxed_norm
+
+    p = parse_output('{"answer": ["Gambia", "Niger"], "abstain": false, "evidence": []}')
+    assert p.parse_ok and p.answer == "[Gambia, Niger]"
+    assert relaxed_norm(p.answer, "[Niger, Gambia]")

@@ -82,14 +82,14 @@ def upload_code(user: str) -> str:
 
 
 def push_kernel(
-    user: str, job: str, command: list[str], timeout: int, extra: tuple[str, ...] = ()
+    user: str, job: str, commands: list[list[str]], timeout: int, extra: tuple[str, ...] = ()
 ) -> None:
     folder = STAGING / f"kernel-{job}"
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir(parents=True)
     pins = [f"{p}=={metadata.version(p)}" for p in (*PINNED, *extra)]
     runner = Path("kaggle/runner.py").read_text()
-    runner = runner.replace("__COMMAND__", json.dumps(command)).replace(
+    runner = runner.replace("__COMMANDS__", json.dumps(commands)).replace(
         "__PIP_PINS__", json.dumps(pins)
     )
     (folder / "runner.py").write_text(runner)
@@ -118,7 +118,7 @@ def main() -> None:
     ap.add_argument("action", choices=["submit", "status", "fetch"])
     ap.add_argument("--user", required=True, help="Kaggle username")
     ap.add_argument("--job", required=True, help="short job name, e.g. eval-smoke")
-    ap.add_argument("--config", help="config for scripts/evaluate.py (submit)")
+    ap.add_argument("--config", nargs="+", help="config(s) for --script, run in order (submit)")
     ap.add_argument("--script", default="scripts/evaluate.py")
     ap.add_argument("--timeout", type=int, default=3 * 3600, help="kernel time limit, seconds")
     ap.add_argument("--extra", nargs="*", default=[], help="extra pinned libraries, e.g. peft trl")
@@ -130,8 +130,8 @@ def main() -> None:
         if not args.config:
             raise SystemExit("--config is required for submit")
         upload_code(args.user)
-        command = [args.script, "--config", args.config]
-        push_kernel(args.user, args.job, command, args.timeout, tuple(args.extra))
+        commands = [[args.script, "--config", c] for c in args.config]
+        push_kernel(args.user, args.job, commands, args.timeout, tuple(args.extra))
     elif args.action == "status":
         print(kaggle("kernels", "status", kernel).stdout.strip())
     else:

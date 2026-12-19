@@ -11,7 +11,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from groundedqa.prompting import IGNORE_INDEX, encode
+from groundedqa.prompting import IGNORE_INDEX, PROMPT_VERSION, encode
 from groundedqa.schema import Example
 
 # LoRA targets: every linear layer of the language model. The vision encoder and the merger that
@@ -84,6 +84,7 @@ class Collator:
     images_root: Path
     max_length: int
     img_kwargs: dict
+    prompt: str = PROMPT_VERSION
 
     def __call__(self, batch: list[Example]) -> dict:
         import torch
@@ -92,7 +93,14 @@ class Collator:
         for ex in batch:
             with Image.open(self.images_root / ex.image_path) as im:
                 encs.append(
-                    encode(self.processor, ex, im.convert("RGB"), self.max_length, self.img_kwargs)
+                    encode(
+                        self.processor,
+                        ex,
+                        im.convert("RGB"),
+                        self.max_length,
+                        self.img_kwargs,
+                        self.prompt,
+                    )
                 )
         width = max(len(e.input_ids) for e in encs)
         pad = self.processor.tokenizer.pad_token_id

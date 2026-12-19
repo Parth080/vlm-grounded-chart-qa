@@ -1,6 +1,7 @@
 """Per-example scoring and slice-level aggregation.
 
-Definitions (version `metrics/v1`). "Answered" means parsed, not abstained, with an answer.
+Definitions (version `metrics/v2`; v2 changes only evidence matching, see `evidence_matches`).
+"Answered" means parsed, not abstained, with an answer.
 
 Answerable examples:
 - accuracy (`chartqa_relaxed/v1`, `relaxed_norm/v1`): answered and matches an accepted answer.
@@ -13,9 +14,9 @@ Unanswerable probes:
 - fabricated_evidence_rate: answered and cited evidence for it.
 
 Evidence (answerable examples with labeled evidence only):
-- evidence_accuracy: answered, and every labeled evidence item is matched by a cited item:
-  same category (ignoring a trailing forecast "*"), same value (relaxed_norm rules), and same
-  series when the label names one.
+- evidence_accuracy: answered, and every labeled evidence item is matched by a cited item with
+  the same value (relaxed_norm rules) whose labels include the labeled category, and the labeled
+  series when there is one, in either field (ignoring a trailing forecast "*").
 
 All examples:
 - invalid_output_rate: output could not be parsed.
@@ -31,10 +32,9 @@ from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 
 from groundedqa.answers import CHARTQA_RELAXED, RELAXED_NORM, chartqa_relaxed, relaxed_norm
-from groundedqa.answers import normalize_text as _norm
 from groundedqa.schema import Evidence, Example, Prediction
 
-METRICS_VERSION = "metrics/v1"
+METRICS_VERSION = "metrics/v2"
 
 
 @dataclass(frozen=True)
@@ -57,15 +57,26 @@ class ExampleScore:
         return asdict(self)
 
 
+def _label(text: str) -> str:
+    # A trailing "*" marks forecasts on Statista charts; it is not part of the label.
+    return text.rstrip(" *")
+
+
 def evidence_matches(cited: list[Evidence], gold: tuple[Evidence, ...]) -> bool:
-    """Every gold item is matched by some cited item."""
+    """Every gold item is matched by some cited item (evidence rule v2).
+
+    A cited item matches when its value matches and the gold labels appear among its labels,
+    in either field: the gold category (and the gold series, for multi-series charts) must each
+    equal the cited series or the cited category. Which field holds which label is not scored,
+    because the prompt cannot pin down "series" versus "category" for every chart.
+    """
 
     def match(c: Evidence, g: Evidence) -> bool:
-        if g.series and _norm(c.series) != _norm(g.series):
+        if not relaxed_norm(c.value, g.value):
             return False
-        # A trailing "*" marks forecasts on Statista charts; it is not part of the category.
-        category_ok = relaxed_norm(c.category.rstrip(" *"), g.category.rstrip(" *"))
-        return category_ok and relaxed_norm(c.value, g.value)
+        cited_labels = [_label(c.series), _label(c.category)]
+        needed = [_label(g.category)] + ([_label(g.series)] if g.series else [])
+        return all(any(relaxed_norm(x, n) for x in cited_labels if x) for n in needed)
 
     return bool(gold) and all(any(match(c, g) for c in cited) for g in gold)
 

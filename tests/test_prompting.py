@@ -127,3 +127,19 @@ def test_image_token_types_mark_exactly_the_image_tokens(processor, chart):
     marked = [i for i, v in enumerate(enc.mm_token_type_ids) if v == 1]
     pads = [i for i, t in enumerate(enc.input_ids) if t == processor.image_token_id]
     assert marked == pads and len(enc.mm_token_type_ids) == len(enc.input_ids)
+
+
+def test_prompt_v2_has_no_placeholder_to_copy():
+    from groundedqa.prompting import PROMPTS
+
+    for v in ("prompt/v2", "prompt/v3"):
+        assert "<" not in PROMPTS[v] and ">" not in PROMPTS[v]
+    assert "<answer>" in PROMPTS["prompt/v1"]  # kept unchanged to reproduce earlier runs
+
+
+@pytest.mark.parametrize("prompt", ["prompt/v1", "prompt/v2", "prompt/v3"])
+def test_both_prompts_supervise_only_the_reply(processor, chart, prompt):
+    ex = example()
+    enc = encode(processor, ex, chart, max_length=4096, prompt=prompt)
+    supervised = [t for t in enc.labels if t != IGNORE_INDEX]
+    assert processor.tokenizer.decode(supervised) == target_text(ex) + "<|im_end|>"

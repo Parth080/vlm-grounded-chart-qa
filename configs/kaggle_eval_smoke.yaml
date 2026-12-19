@@ -2,6 +2,8 @@
 # Checks FP16 stability, batching, speed and memory before the full baseline.
 stage: smoke-eval-t4
 
+prompt: prompt/v1
+
 model:
   id: Qwen/Qwen3-VL-2B-Instruct
   revision: 89644892e4d85e24eaac8bacfd4f463576704203

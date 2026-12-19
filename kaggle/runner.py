@@ -2,7 +2,8 @@
 
 Steps: clone the committed code from its git bundle, install pinned libraries, download ChartQA
 and verify its digest, rebuild the data and verify the split manifest is byte-identical to the
-committed one, then run the job command. Outputs land in /kaggle/working/repo/artifacts/runs/.
+committed one, then run the job commands in order. Outputs land in
+/kaggle/working/repo/artifacts/runs/.
 """
 
 import glob
@@ -12,7 +13,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-COMMAND = __COMMAND__  # noqa: F821  e.g. ["scripts/evaluate.py", "--config", "configs/x.yaml"]
+COMMANDS = __COMMANDS__  # noqa: F821  e.g. [["scripts/evaluate.py", "--config", "configs/x.yaml"]]
 PIP_PINS = __PIP_PINS__  # noqa: F821  e.g. ["transformers==5.27.1", ...]
 CHARTQA_REPO = "ahmed-masry/ChartQA"
 CHARTQA_REVISION = "af8b6f5c08c95085271561c2a3f9d15f2b5a9031"
@@ -99,7 +100,8 @@ def main() -> None:
         raise SystemExit("rebuilt split manifest differs from the committed manifest")
     print("split manifest reproduced byte-for-byte", flush=True)
 
-    sh(sys.executable, *COMMAND, cwd=REPO)
+    for command in COMMANDS:
+        sh(sys.executable, *command, cwd=REPO)
 
 
 if __name__ == "__main__":

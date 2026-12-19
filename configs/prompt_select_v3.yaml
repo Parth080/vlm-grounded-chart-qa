@@ -1,0 +1,26 @@
+# Prompt selection on validation (never test): base model, prompt/v3.
+# Identical to the other prompt_select configs except for the prompt.
+stage: prompt-select-v3
+
+prompt: prompt/v3
+
+model:
+  id: Qwen/Qwen3-VL-2B-Instruct
+  revision: 89644892e4d85e24eaac8bacfd4f463576704203
+  dtype: float16
+  device: cuda:0
+  cache_dir: /tmp/hf_cache
+
+data:
+  examples: /tmp/data/chartqa/examples.jsonl
+  manifest: data/manifests/chartqa_splits.csv
+  images_root: /tmp/chartqa/ChartQA Dataset
+  split: val
+  per_slice: 50 # 50 human, 50 machine, 50 absent-year and 47 absent-country probes
+
+generation:
+  max_new_tokens: 384
+  batch_size: 8
+
+image:
+  max_tokens: null

@@ -9,7 +9,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
-from groundedqa.prompting import messages
+from groundedqa.prompting import PROMPT_VERSION, messages
 from groundedqa.schema import Example, read_examples
 
 
@@ -79,13 +79,16 @@ def generate(
     batch: list[tuple[Example, object]],
     max_new_tokens: int,
     img_kwargs: dict | None = None,
+    prompt: str = PROMPT_VERSION,
 ) -> list[Generation]:
     """Greedy decoding for a batch of (example, PIL image) pairs."""
     import torch
 
     texts = [
         processor.apply_chat_template(
-            messages(ex, with_target=False), tokenize=False, add_generation_prompt=True
+            messages(ex, with_target=False, prompt=prompt),
+            tokenize=False,
+            add_generation_prompt=True,
         )
         for ex, _ in batch
     ]

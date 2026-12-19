@@ -9,12 +9,13 @@ or, when the chart does not contain the answer:
 
     {"answer": null, "abstain": true, "evidence": []}
 
-Parsing rules (version `output/v2`; v2 adds the null-word rule below and reports unclosed objects
-as such rather than as truncated):
+Parsing rules (version `output/v3`). v2 added the null-word rule and reports unclosed objects as
+such rather than as truncated; v3 accepts a list answer, since ChartQA has list answers:
 - `<think>...</think>` blocks and Markdown code fences are removed first.
 - If the text contains a JSON object, the first complete one is parsed strictly. A malformed,
   inconsistent or unfinished (truncated) object is a parse failure; it is never re-read as
   free text.
+- A JSON list answer (e.g. ["Gambia", "Niger"]) is written in ChartQA's list form "[Gambia, Niger]".
 - When `abstain` is true, an answer written as the word "null", "none" or "n/a" (as a string) is
   read as null.
 - Otherwise the text is read as a plain answer (mode `text_fallback`), with no evidence. It
@@ -30,7 +31,7 @@ from dataclasses import dataclass, field
 
 from groundedqa.schema import Evidence
 
-OUTPUT_FORMAT = "output/v2"
+OUTPUT_FORMAT = "output/v3"
 
 _NULL_WORDS = {"null", "none", "n/a"}
 
@@ -101,7 +102,11 @@ def _from_json(obj: dict) -> Parsed:
     if not isinstance(obj, dict):
         return Parsed(False, "json", error="top-level JSON is not an object")
     try:
-        answer = _scalar(obj.get("answer"))
+        raw_answer = obj.get("answer")
+        if isinstance(raw_answer, list):
+            answer = "[" + ", ".join(_scalar(v) or "" for v in raw_answer) + "]"
+        else:
+            answer = _scalar(raw_answer)
         abstain = obj.get("abstain")
         if not isinstance(abstain, bool):
             raise ValueError("'abstain' must be true or false")

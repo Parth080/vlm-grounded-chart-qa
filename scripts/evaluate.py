@@ -25,7 +25,7 @@ from PIL import Image
 from groundedqa.inference import generate, load_model, load_split, select
 from groundedqa.metrics import METRICS_VERSION, score_example, summarize_by_slice
 from groundedqa.parse import OUTPUT_FORMAT, parse_output
-from groundedqa.prompting import PROMPT_VERSION, image_kwargs
+from groundedqa.prompting import image_kwargs
 from groundedqa.runs import Run, device_info, peak_memory, sha256_bytes
 from groundedqa.schema import Prediction, write_jsonl
 
@@ -40,6 +40,7 @@ def main() -> None:
     cfg_bytes = args.config.read_bytes()
     cfg = yaml.safe_load(cfg_bytes)
     m, d, g, img = cfg["model"], cfg["data"], cfg["generation"], cfg.get("image", {})
+    prompt = cfg.get("prompt", "prompt/v1")  # configs written before prompt/v2 used v1
 
     stage = cfg["stage"] if num_shards == 1 else f"{cfg['stage']}-shard{shard}of{num_shards}"
     with Run(
@@ -48,7 +49,7 @@ def main() -> None:
         config=cfg,
         config_path=str(args.config),
         config_sha256=sha256_bytes(cfg_bytes),
-        prompt_version=PROMPT_VERSION,
+        prompt_version=prompt,
         output_format=OUTPUT_FORMAT,
         metrics_version=METRICS_VERSION,
     ) as run:
@@ -67,7 +68,7 @@ def main() -> None:
         for i in range(0, len(examples), bs):
             chunk = examples[i : i + bs]
             batch = [(e, Image.open(root / e.image_path).convert("RGB")) for e in chunk]
-            out = generate(model, processor, batch, g["max_new_tokens"], img_kw)
+            out = generate(model, processor, batch, g["max_new_tokens"], img_kw, prompt)
             for e, gen in zip(chunk, out, strict=True):
                 p = parse_output(gen.text)
                 gens.append(gen.__dict__)
@@ -111,8 +112,12 @@ def main() -> None:
             for e in [x for x in examples if x.answerable][:n]:
                 real = Image.open(root / e.image_path).convert("RGB")
                 blank = Image.new("RGB", real.size, "white")
-                a = generate(model, processor, [(e, real)], g["max_new_tokens"], img_kw)[0].text
-                b = generate(model, processor, [(e, blank)], g["max_new_tokens"], img_kw)[0].text
+                a = generate(model, processor, [(e, real)], g["max_new_tokens"], img_kw, prompt)[
+                    0
+                ].text
+                b = generate(model, processor, [(e, blank)], g["max_new_tokens"], img_kw, prompt)[
+                    0
+                ].text
                 pairs.append({"example_id": e.example_id, "real": a, "blank": b, "changed": a != b})
             (out_dir / "checks.json").write_text(
                 json.dumps(

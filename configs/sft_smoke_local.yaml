@@ -2,6 +2,8 @@
 # Checks batching, labels, LoRA setup, checkpoint markers and resume; not a training run.
 stage: smoke-sft-local
 
+prompt: prompt/v2
+
 model:
   id: Qwen/Qwen3-VL-2B-Instruct
   revision: 89644892e4d85e24eaac8bacfd4f463576704203

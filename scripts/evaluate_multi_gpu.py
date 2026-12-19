@@ -24,7 +24,6 @@ import yaml
 from groundedqa.inference import load_split, select
 from groundedqa.metrics import METRICS_VERSION, score_example, summarize_by_slice
 from groundedqa.parse import OUTPUT_FORMAT
-from groundedqa.prompting import PROMPT_VERSION
 from groundedqa.runs import Run, sha256_bytes
 from groundedqa.schema import Prediction, write_jsonl
 
@@ -74,7 +73,7 @@ def main() -> None:
         config=cfg,
         config_path=str(args.config),
         config_sha256=sha256_bytes(cfg_bytes),
-        prompt_version=PROMPT_VERSION,
+        prompt_version=cfg.get("prompt", "prompt/v1"),
         output_format=OUTPUT_FORMAT,
         metrics_version=METRICS_VERSION,
         num_shards=n,

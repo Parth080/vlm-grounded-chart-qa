@@ -22,7 +22,7 @@ from pathlib import Path
 import yaml
 
 from groundedqa.inference import load_split
-from groundedqa.prompting import IGNORE_INDEX, PROMPT_VERSION, image_kwargs
+from groundedqa.prompting import IGNORE_INDEX, image_kwargs
 from groundedqa.runs import Run, device_info, peak_memory, sha256_bytes
 from groundedqa.training import (
     Collator,
@@ -85,7 +85,7 @@ def main() -> None:
 
     set_seed(t["seed"])
     with Run(
-        cfg["stage"], config=cfg, config_sha256=config_sha, prompt_version=PROMPT_VERSION
+        cfg["stage"], config=cfg, config_sha256=config_sha, prompt_version=cfg["prompt"]
     ) as run:
         run.data["device"] = device_info(m["device"])
         pool = load_split(d["examples"], d["manifest"], d["split"])
@@ -108,6 +108,7 @@ def main() -> None:
             Path(d["images_root"]),
             t["max_length"],
             image_kwargs(img.get("min_tokens"), img.get("max_tokens")),
+            cfg["prompt"],
         )
 
         # Inspect one prepared batch: shapes and the exact supervised text.

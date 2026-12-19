@@ -1,4 +1,4 @@
-"""Chat prompts, training targets and tokenization with answer-only labels (`prompt/v1`).
+"""Chat prompts, training targets and tokenization with answer-only labels.
 
 One user turn holds exactly one image followed by the instruction and question; the assistant
 turn holds the JSON reply defined in `groundedqa.parse`. Training supervises only the assistant
@@ -13,10 +13,9 @@ from dataclasses import dataclass
 
 from groundedqa.schema import Example
 
-PROMPT_VERSION = "prompt/v1"
 IGNORE_INDEX = -100
 
-INSTRUCTION = (
+INSTRUCTION_V1 = (
     "Answer the question using only the chart. Reply with one JSON object and nothing else.\n"
     'If the chart shows the answer: {"answer": "<answer>", "abstain": false, "evidence": '
     '[{"series": "<series, or empty if the chart has one series>", "category": "<category>", '
@@ -28,11 +27,45 @@ INSTRUCTION = (
     "Question: "
 )
 
+# v2 describes each key in words: v1's <placeholder> template was copied verbatim as the answer
+# in 79 of 3,012 baseline test replies, and it left unclear which label goes in which key. v2 also
+# asks for one line and at most four evidence items: untrained replies often listed every mark of a
+# chart and ran past the token limit.
+_FIELDS = (
+    '"answer": the answer as a short string, or null if the chart does not show the information '
+    "needed.\n"
+    '"abstain": true if the chart does not show the information needed, otherwise false.\n'
+    '"evidence": a list of at most four chart values the answer is read from. Each item is an '
+    'object with "series" (the legend entry the value belongs to, or an empty string if the chart '
+    'has a single series), "category" (the label of the bar, point, slice or row, such as a year '
+    'or a country) and "value" (the value as printed on the chart). Use an empty list when '
+    "abstaining or when the answer is not read from specific values.\n"
+)
+INSTRUCTION_V2 = (
+    "Answer the question using only the chart. Reply with a single JSON object on one line, with "
+    "exactly three keys and nothing else.\n" + _FIELDS + "Question: "
+)
+# v3 adds one example of each reply shape, with values from an imaginary chart.
+INSTRUCTION_V3 = (
+    "Answer the question using only the chart. Reply with a single JSON object on one line, with "
+    "exactly three keys and nothing else.\n"
+    + _FIELDS
+    + "Example for an imaginary chart of yearly sales: "
+    '{"answer": "8.4", "abstain": false, "evidence": [{"series": "", "category": "2016", '
+    '"value": "8.4"}]}\n'
+    'Example when the chart does not show what is asked: {"answer": null, "abstain": true, '
+    '"evidence": []}\n'
+    "Question: "
+)
 
-def user_message(question: str) -> dict:
+PROMPTS = {"prompt/v1": INSTRUCTION_V1, "prompt/v2": INSTRUCTION_V2, "prompt/v3": INSTRUCTION_V3}
+PROMPT_VERSION = "prompt/v2"  # placeholder default; every config names its prompt
+
+
+def user_message(question: str, prompt: str = PROMPT_VERSION) -> dict:
     return {
         "role": "user",
-        "content": [{"type": "image"}, {"type": "text", "text": INSTRUCTION + question}],
+        "content": [{"type": "image"}, {"type": "text", "text": PROMPTS[prompt] + question}],
     }
 
 
@@ -51,8 +84,8 @@ def target_text(ex: Example) -> str:
     return json.dumps(reply, ensure_ascii=False)
 
 
-def messages(ex: Example, with_target: bool) -> list[dict]:
-    msgs = [user_message(ex.question)]
+def messages(ex: Example, with_target: bool, prompt: str = PROMPT_VERSION) -> list[dict]:
+    msgs = [user_message(ex.question, prompt)]
     if with_target:
         msgs.append({"role": "assistant", "content": [{"type": "text", "text": target_text(ex)}]})
     return msgs
@@ -96,13 +129,18 @@ def image_kwargs(min_tokens: int | None, max_tokens: int | None, token_px: int =
 
 
 def encode(
-    processor, ex: Example, image, max_length: int, img_kwargs: dict | None = None
+    processor,
+    ex: Example,
+    image,
+    max_length: int,
+    img_kwargs: dict | None = None,
+    prompt: str = PROMPT_VERSION,
 ) -> Encoded:
     """Tokenize prompt + target; labels are IGNORE_INDEX everywhere except the reply."""
     img_kwargs = img_kwargs or {}
-    full_text = processor.apply_chat_template(messages(ex, True), tokenize=False)
+    full_text = processor.apply_chat_template(messages(ex, True, prompt), tokenize=False)
     prompt_text = processor.apply_chat_template(
-        messages(ex, False), tokenize=False, add_generation_prompt=True
+        messages(ex, False, prompt), tokenize=False, add_generation_prompt=True
     )
     full = processor(text=[full_text], images=[image], return_tensors="pt", **img_kwargs)
     prompt = processor(text=[prompt_text], images=[image], return_tensors="pt", **img_kwargs)
