@@ -54,3 +54,4 @@ known-local-folder = ["conftest"]
 
 [tool.ruff.lint.per-file-ignores]
 "kaggle/runner.py" = ["F821"] # placeholders filled in by scripts/kaggle_submit.py
+"scripts/export_hf_dataset.py" = ["E501"] # the dataset card is Markdown prose
