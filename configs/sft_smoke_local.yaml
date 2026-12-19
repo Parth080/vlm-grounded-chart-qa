@@ -1,0 +1,40 @@
+# Local smoke test of the SFT path on a Mac (MPS, no 4-bit: bitsandbytes needs CUDA).
+# Checks batching, labels, LoRA setup, checkpoint markers and resume; not a training run.
+stage: smoke-sft-local
+
+model:
+  id: Qwen/Qwen3-VL-2B-Instruct
+  revision: 89644892e4d85e24eaac8bacfd4f463576704203
+  dtype: float32 # MPS mixed precision is not used here
+  device: mps
+  cache_dir: artifacts/hf_cache
+
+lora:
+  r: 16
+  alpha: 32
+  dropout: 0.05
+
+data:
+  examples: artifacts/data/chartqa/examples.jsonl
+  manifest: data/manifests/chartqa_splits.csv
+  images_root: artifacts/raw/chartqa/ChartQA Dataset
+  split: train
+  mix: {n_probes: 8, n_labeled: 8, n_human: 4, n_unlabeled: 4}
+
+image:
+  max_tokens: 256
+
+train:
+  seed: 13
+  quantize_4bit: false
+  fp16: false
+  max_length: 2048
+  per_device_batch_size: 1
+  grad_accum: 2
+  learning_rate: 1.0e-4
+  scheduler: cosine
+  warmup_ratio: 0.1
+  max_steps: 6
+  logging_steps: 1
+  save_steps: 3
+  output_dir: artifacts/checkpoints/smoke-sft-local

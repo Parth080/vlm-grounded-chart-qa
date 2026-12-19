@@ -16,6 +16,7 @@ dependencies = [
 # Model loading, training and local inference (Mac for CPU/MPS checks, Kaggle T4 for real runs).
 train = [
     "accelerate",
+    "bitsandbytes; sys_platform == 'linux'", # 4-bit QLoRA needs CUDA
     "peft",
     "torch",
     "torchvision",

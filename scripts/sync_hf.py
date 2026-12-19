@@ -58,7 +58,8 @@ def build(runs_dir: Path, notes_path: Path) -> list[str]:
     (STAGING / "runs" / "INDEX.md").write_text(
         "# Runs\n\nStatus: **current** is the run behind the committed artifacts; **superseded** "
         "runs used an earlier version of the pipeline; **pipeline-check** runs test the code path "
-        "and are not results; **result** runs back reported numbers.\n\n" + "\n".join(rows) + "\n"
+        "and are not results; **failed** runs stopped on an error that was then fixed; "
+        "**result** runs back reported numbers.\n\n" + "\n".join(rows) + "\n"
     )
     print(f"staged: {counts}, {len(runs)} runs")
     return runs

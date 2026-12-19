@@ -63,6 +63,7 @@ class Encoded:
     input_ids: list[int]
     labels: list[int]
     attention_mask: list[int]
+    mm_token_type_ids: list[int]  # 1 at image tokens; Qwen3-VL needs it for M-RoPE positions
     pixel_values: object
     image_grid_thw: object
     n_image_tokens: int
@@ -132,6 +133,7 @@ def encode(
         input_ids=ids,
         labels=labels,
         attention_mask=full["attention_mask"][0].tolist(),
+        mm_token_type_ids=full["mm_token_type_ids"][0].tolist(),
         pixel_values=full["pixel_values"],
         image_grid_thw=full["image_grid_thw"],
         n_image_tokens=n_image,

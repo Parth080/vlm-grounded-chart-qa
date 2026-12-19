@@ -120,3 +120,10 @@ def test_abstention_target_is_supervised(processor, chart):
         "abstain": True,
         "evidence": [],
     }
+
+
+def test_image_token_types_mark_exactly_the_image_tokens(processor, chart):
+    enc = encode(processor, example(), chart, max_length=4096)
+    marked = [i for i, v in enumerate(enc.mm_token_type_ids) if v == 1]
+    pads = [i for i, t in enumerate(enc.input_ids) if t == processor.image_token_id]
+    assert marked == pads and len(enc.mm_token_type_ids) == len(enc.input_ids)
