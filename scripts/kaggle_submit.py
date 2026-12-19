@@ -57,9 +57,9 @@ def upload_code(user: str) -> str:
     folder = STAGING / "code"
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir(parents=True)
-    subprocess.run(
-        ["git", "archive", "--format=tar.gz", "-o", str(folder / "code.tar.gz"), "HEAD"], check=True
-    )
+    # A git bundle is one file that Kaggle does not unpack (it extracts .zip/.tar.gz uploads),
+    # and cloning it checks out the exact commit.
+    subprocess.run(["git", "bundle", "create", str(folder / "code.bundle"), "HEAD"], check=True)
     (folder / "COMMIT").write_text(commit + "\n")
     meta = {"title": CODE_DATASET, "id": f"{user}/{CODE_DATASET}", "licenses": [{"name": "other"}]}
     (folder / "dataset-metadata.json").write_text(json.dumps(meta, indent=2))

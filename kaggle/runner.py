@@ -1,8 +1,8 @@
 """Kaggle job entry point. `scripts/kaggle_submit.py` fills in the __PLACEHOLDERS__.
 
-Steps: unpack the committed code, install pinned libraries, download ChartQA and verify its
-digest, rebuild the data and verify the split manifest is byte-identical to the committed one,
-then run the job command. Outputs land in /kaggle/working/repo/artifacts/runs/.
+Steps: clone the committed code from its git bundle, install pinned libraries, download ChartQA
+and verify its digest, rebuild the data and verify the split manifest is byte-identical to the
+committed one, then run the job command. Outputs land in /kaggle/working/repo/artifacts/runs/.
 """
 
 import glob
@@ -10,7 +10,6 @@ import hashlib
 import shutil
 import subprocess
 import sys
-import tarfile
 from pathlib import Path
 
 COMMAND = __COMMAND__  # noqa: F821  e.g. ["scripts/evaluate.py", "--config", "configs/x.yaml"]
@@ -37,15 +36,20 @@ def sha256(path: Path) -> str:
 
 
 def main() -> None:
-    archives = glob.glob("/kaggle/input/**/code.tar.gz", recursive=True)
-    if len(archives) != 1:
-        raise SystemExit(f"expected one code.tar.gz under /kaggle/input, found {archives}")
+    bundles = glob.glob("/kaggle/input/**/code.bundle", recursive=True)
+    if len(bundles) != 1:
+        sh("find", "/kaggle/input", "-maxdepth", "4")
+        raise SystemExit(f"expected one code.bundle under /kaggle/input, found {bundles}")
+    expected = (Path(bundles[0]).parent / "COMMIT").read_text().strip()
     if REPO.exists():
         shutil.rmtree(REPO)
-    REPO.mkdir(parents=True)
-    with tarfile.open(archives[0]) as tar:
-        tar.extractall(REPO, filter="data")
-    print("code commit:", (Path(archives[0]).parent / "COMMIT").read_text().strip(), flush=True)
+    sh("git", "clone", "-q", bundles[0], str(REPO))
+    commit = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=REPO, capture_output=True, text=True, check=True
+    ).stdout.strip()
+    if commit != expected:
+        raise SystemExit(f"checked out {commit}, expected {expected}")
+    print("code commit:", commit, flush=True)
 
     sh(sys.executable, "-m", "pip", "install", "-q", *PIP_PINS)
     sh(
