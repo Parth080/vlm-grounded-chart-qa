@@ -58,7 +58,7 @@ def main() -> None:
         root = Path(d["images_root"])
         run.data["device"] = device_info(m["device"])
         model, processor = load_model(
-            m["id"], m["revision"], m["dtype"], m["device"], m.get("cache_dir")
+            m["id"], m["revision"], m["dtype"], m["device"], m.get("cache_dir"), m.get("adapter")
         )
         img_kw = image_kwargs(img.get("min_tokens"), img.get("max_tokens"))
 

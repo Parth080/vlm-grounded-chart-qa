@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import time
 from pathlib import Path
@@ -69,6 +70,11 @@ def main() -> None:
         help="end the process right after the save at this step (recovery test; not part of "
         "the config, so a restarted run can resume)",
     )
+    ap.add_argument(
+        "--fresh-local",
+        action="store_true",
+        help="delete local checkpoints first, so resuming must come from the Hub (recovery test)",
+    )
     args = ap.parse_args()
     cfg_bytes = args.config.read_bytes()
     cfg = yaml.safe_load(cfg_bytes)
@@ -80,6 +86,10 @@ def main() -> None:
         cfg.get("hub", {}),
     )
     config_sha = sha256_bytes(cfg_bytes)
+    if m["device"].startswith("cuda"):
+        # One process trains on one GPU. With several visible GPUs the Trainer would wrap the model
+        # in DataParallel, which does not work with a 4-bit model placed on a single device.
+        os.environ.setdefault("CUDA_VISIBLE_DEVICES", "0")
 
     from transformers import Trainer, TrainerCallback, TrainingArguments, set_seed
 
@@ -129,6 +139,10 @@ def main() -> None:
 
         output_dir = Path(t["output_dir"])
         output_dir.mkdir(parents=True, exist_ok=True)
+        if args.fresh_local:
+            for old in output_dir.glob("checkpoint-*"):
+                shutil.rmtree(old)
+            print("deleted local checkpoints; resuming only from the Hub")
         resume = latest_local(output_dir)
         if resume is None and hub.get("repo"):
             resume = fetch_hub(hub["repo"], hub["path"], output_dir)
@@ -224,7 +238,10 @@ def main() -> None:
                 )
                 + "\n"
             )
-            run.data["outputs"] = {"adapter": str(adapter_dir)}
+            final = output_dir / "final_adapter"  # fixed path for follow-up evaluation
+            shutil.rmtree(final, ignore_errors=True)
+            shutil.copytree(adapter_dir, final)
+            run.data["outputs"] = {"adapter": str(adapter_dir), "final_adapter": str(final)}
             if hub.get("repo"):
                 from huggingface_hub import HfApi
 

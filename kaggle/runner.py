@@ -8,6 +8,7 @@ committed one, then run the job commands in order. Outputs land in
 
 import glob
 import hashlib
+import os
 import shutil
 import subprocess
 import sys
@@ -15,6 +16,7 @@ from pathlib import Path
 
 COMMANDS = __COMMANDS__  # noqa: F821  e.g. [["scripts/evaluate.py", "--config", "configs/x.yaml"]]
 PIP_PINS = __PIP_PINS__  # noqa: F821  e.g. ["transformers==5.27.1", ...]
+USE_HF_TOKEN = __USE_HF_TOKEN__  # noqa: F821  True only for jobs that write to the Hub
 CHARTQA_REPO = "ahmed-masry/ChartQA"
 CHARTQA_REVISION = "af8b6f5c08c95085271561c2a3f9d15f2b5a9031"
 CHARTQA_ZIP_SHA256 = "1bf310e5a51101681495c4a24f4f29d22c4f70b52df24e2e4feb0d79cae3c160"
@@ -34,6 +36,31 @@ def sha256(path: Path) -> str:
         while chunk := f.read(1 << 20):
             h.update(chunk)
     return h.hexdigest()
+
+
+def load_hf_token() -> None:
+    """Put the Hub token from the attached private dataset into this process's environment.
+
+    The value is never printed, written under /kaggle/working (job output) or passed on a command
+    line; child processes inherit it through the environment. Only the account name is logged.
+    """
+    files = glob.glob("/kaggle/input/**/hf.env", recursive=True)
+    if len(files) != 1:
+        raise SystemExit(f"expected one hf.env under /kaggle/input, found {len(files)}")
+    values = {}
+    for line in Path(files[0]).read_text().splitlines():
+        key, sep, value = line.partition("=")
+        if sep and not line.lstrip().startswith("#"):
+            values[key.strip().removeprefix("export ").strip()] = value.strip().strip("'\"")
+    names = ("HF_TOKEN", "HUGGINGFACE_HUB_TOKEN", "HUGGING_FACE_HUB_TOKEN", "HUGGINGFACE_TOKEN")
+    token = next((values[n] for n in names if values.get(n)), None)
+    token = token or next((v for v in values.values() if v.startswith("hf_")), None)
+    if not token:
+        raise SystemExit(f"no Hub token found in hf.env (keys: {sorted(values)})")
+    os.environ["HF_TOKEN"] = token
+    from huggingface_hub import HfApi
+
+    print("Hub token loaded for account:", HfApi().whoami()["name"], flush=True)
 
 
 def main() -> None:
@@ -66,6 +93,8 @@ def main() -> None:
     )
     sh("nvidia-smi")
 
+    if USE_HF_TOKEN:
+        load_hf_token()
     from huggingface_hub import hf_hub_download
 
     RAW.mkdir(parents=True, exist_ok=True)

@@ -42,7 +42,14 @@ def select(examples: Iterable[Example], per_slice: int | None = None) -> list[Ex
     return out
 
 
-def load_model(model_id: str, revision: str, dtype: str, device: str, cache_dir: str | None):
+def load_model(
+    model_id: str,
+    revision: str,
+    dtype: str,
+    device: str,
+    cache_dir: str | None,
+    adapter: str | None = None,
+):
     import torch
     from transformers import AutoModelForImageTextToText, AutoProcessor
 
@@ -58,6 +65,10 @@ def load_model(model_id: str, revision: str, dtype: str, device: str, cache_dir:
         attn_implementation="sdpa",
         cache_dir=cache_dir,
     ).to(device)
+    if adapter:
+        from peft import PeftModel
+
+        model = PeftModel.from_pretrained(model, adapter)  # LoRA weights stay separate (not merged)
     model.eval()
     return model, processor
 

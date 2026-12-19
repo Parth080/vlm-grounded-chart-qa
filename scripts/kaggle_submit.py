@@ -24,6 +24,7 @@ from pathlib import Path
 
 PREFIX = "vlm-adapters"
 CODE_DATASET = f"{PREFIX}-code"
+TOKEN_DATASET = "hf-token"  # private dataset holding hf.env; attached only with --hf-token
 STAGING = Path("artifacts/kaggle")
 # Libraries installed on Kaggle at the versions used locally. Torch stays as Kaggle ships it;
 # training jobs add their libraries with --extra (kept out of evaluation jobs so pip cannot
@@ -49,6 +50,21 @@ def kaggle(*args: str, check: bool = True) -> subprocess.CompletedProcess:
 
 def git(*args: str) -> str:
     return subprocess.run(["git", *args], capture_output=True, text=True, check=True).stdout.strip()
+
+
+def check_token_dataset_private(user: str) -> None:
+    """Refuse to attach the Hub token unless its dataset is private. Never reads its contents."""
+    from kaggle.api.kaggle_api_extended import KaggleApi
+
+    api = KaggleApi()
+    api.authenticate()
+    found = [
+        d
+        for d in api.dataset_list(mine=True, search=TOKEN_DATASET)
+        if str(getattr(d, "ref", "")) == f"{user}/{TOKEN_DATASET}"
+    ]
+    if len(found) != 1 or getattr(found[0], "is_private", None) is not True:
+        raise SystemExit(f"{user}/{TOKEN_DATASET} must exist and be private; not attaching it")
 
 
 def upload_code(user: str) -> str:
@@ -82,15 +98,23 @@ def upload_code(user: str) -> str:
 
 
 def push_kernel(
-    user: str, job: str, commands: list[list[str]], timeout: int, extra: tuple[str, ...] = ()
+    user: str,
+    job: str,
+    commands: list[list[str]],
+    timeout: int,
+    extra: tuple[str, ...] = (),
+    hf_token: bool = False,
 ) -> None:
     folder = STAGING / f"kernel-{job}"
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir(parents=True)
-    pins = [f"{p}=={metadata.version(p)}" for p in (*PINNED, *extra)]
+    # An extra given as "name==version" is used as is (e.g. Linux-only packages absent locally).
+    pins = [p if "==" in p else f"{p}=={metadata.version(p)}" for p in (*PINNED, *extra)]
     runner = Path("kaggle/runner.py").read_text()
-    runner = runner.replace("__COMMANDS__", json.dumps(commands)).replace(
-        "__PIP_PINS__", json.dumps(pins)
+    runner = (
+        runner.replace("__COMMANDS__", json.dumps(commands))
+        .replace("__PIP_PINS__", json.dumps(pins))
+        .replace("__USE_HF_TOKEN__", repr(hf_token))
     )
     (folder / "runner.py").write_text(runner)
     slug = f"{PREFIX}-{job}"
@@ -103,7 +127,8 @@ def push_kernel(
         "is_private": True,
         "enable_gpu": True,
         "enable_internet": True,
-        "dataset_sources": [f"{user}/{CODE_DATASET}"],
+        "dataset_sources": [f"{user}/{CODE_DATASET}"]
+        + ([f"{user}/{TOKEN_DATASET}"] if hf_token else []),
         "machine_shape": "NvidiaTeslaT4",
     }
     (folder / "kernel-metadata.json").write_text(json.dumps(meta, indent=2))
@@ -125,16 +150,30 @@ def main() -> None:
     ap.add_argument("--script", default="scripts/evaluate.py")
     ap.add_argument("--timeout", type=int, default=3 * 3600, help="kernel time limit, seconds")
     ap.add_argument("--extra", nargs="*", default=[], help="extra pinned libraries, e.g. peft trl")
+    ap.add_argument(
+        "--commands-json",
+        help='full command list, e.g. [["scripts/train_sft.py", "--config", "c"]]',
+    )
+    ap.add_argument(
+        "--hf-token",
+        action="store_true",
+        help="attach the private Hub token dataset (write access)",
+    )
     args = ap.parse_args()
     load_credentials()
     kernel = f"{args.user}/{PREFIX}-{args.job}"
 
     if args.action == "submit":
-        if not args.config:
-            raise SystemExit("--config is required for submit")
+        if args.commands_json:
+            commands = json.loads(args.commands_json)
+        elif args.config:
+            commands = [[args.script, "--config", c] for c in args.config]
+        else:
+            raise SystemExit("--config or --commands-json is required for submit")
+        if args.hf_token:
+            check_token_dataset_private(args.user)
         upload_code(args.user)
-        commands = [[args.script, "--config", c] for c in args.config]
-        push_kernel(args.user, args.job, commands, args.timeout, tuple(args.extra))
+        push_kernel(args.user, args.job, commands, args.timeout, tuple(args.extra), args.hf_token)
     elif args.action == "status":
         print(kaggle("kernels", "status", kernel).stdout.strip())
     else:
