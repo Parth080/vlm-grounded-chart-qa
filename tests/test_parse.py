@@ -90,3 +90,13 @@ def test_broken_json_is_not_reread_as_text():
     # A malformed object must not become a "plain answer" that could be scored as correct.
     p = parse_output('{"answer": "42", "abstain": fals}')
     assert not p.parse_ok and p.mode == "json"
+
+
+def test_cut_off_reply_is_reported_as_truncated_not_parsed_from_inside():
+    # A reply cut off mid-evidence still contains a complete inner object; it must not be used.
+    raw = (
+        '{"answer": "10", "abstain": false, "evidence": '
+        '[{"series": "A", "category": "x", "value": "1"}, {"series":'
+    )
+    p = parse_output(raw)
+    assert not p.parse_ok and "truncated" in p.error

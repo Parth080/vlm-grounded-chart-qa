@@ -50,30 +50,34 @@ class Parsed:
     error: str | None = None
 
 
-def _first_json_object(text: str) -> str | None:
-    """Return the first balanced {...} span, respecting strings and escapes."""
+def _first_json_object(text: str) -> tuple[str | None, bool]:
+    """Find the first {...} span, respecting strings and escapes.
+
+    Returns (span, complete). If the first object is never closed, the output was cut off, and
+    (None, False) is returned rather than an inner object.
+    """
     start = text.find("{")
-    while start != -1:
-        depth, in_str, escaped = 0, False, False
-        for i in range(start, len(text)):
-            ch = text[i]
-            if in_str:
-                if escaped:
-                    escaped = False
-                elif ch == "\\":
-                    escaped = True
-                elif ch == '"':
-                    in_str = False
+    if start == -1:
+        return None, True
+    depth, in_str, escaped = 0, False, False
+    for i in range(start, len(text)):
+        ch = text[i]
+        if in_str:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
             elif ch == '"':
-                in_str = True
-            elif ch == "{":
-                depth += 1
-            elif ch == "}":
-                depth -= 1
-                if depth == 0:
-                    return text[start : i + 1]
-        start = text.find("{", start + 1)
-    return None
+                in_str = False
+        elif ch == '"':
+            in_str = True
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return text[start : i + 1], True
+    return None, False
 
 
 def _scalar(value) -> str | None:
@@ -126,15 +130,14 @@ def parse_output(raw: str) -> Parsed:
     if not text:
         return Parsed(False, "none", error="empty output")
 
-    span = _first_json_object(text)
+    span, complete = _first_json_object(text)
+    if not complete:
+        return Parsed(False, "json", error="incomplete JSON object (output may be truncated)")
     if span is not None:
         try:
             return _from_json(json.loads(span))
         except json.JSONDecodeError as e:
             return Parsed(False, "json", error=f"invalid JSON: {e.msg}")
-
-    if "{" in text:
-        return Parsed(False, "json", error="incomplete JSON object (output may be truncated)")
     if _REFUSAL.search(text):
         return Parsed(True, "text_fallback", answer=None, abstain=True)
     answer = text.splitlines()[0].strip()

@@ -1,0 +1,122 @@
+import json
+
+import pytest
+from PIL import Image
+
+from groundedqa.metrics import score_example
+from groundedqa.parse import parse_output
+from groundedqa.prompting import (
+    IGNORE_INDEX,
+    encode,
+    image_kwargs,
+    messages,
+    target_text,
+)
+from groundedqa.schema import Evidence, Example, Prediction
+
+from conftest import draw_bar_chart
+
+MODEL = "Qwen/Qwen3-VL-2B-Instruct"
+REVISION = "89644892e4d85e24eaac8bacfd4f463576704203"
+SHA = "0" * 64
+LOOKUP = (Evidence("", "2019", "42.3"),)
+
+
+def example(answerable=True, evidence=LOOKUP):
+    return Example(
+        example_id="e1" if answerable else "e1-p",
+        dataset="chartqa",
+        dataset_revision="rev",
+        source_id="chartqa:a",
+        image_path="a.png",
+        image_sha256=SHA,
+        split="train",
+        question="What was the revenue in 2019?" if answerable else "What was it in 2031?",
+        answers=("42.3",) if answerable else (),
+        answerable=answerable,
+        question_source="machine" if answerable else "generated",
+        probe_category=None if answerable else "absent_year",
+        parent_id=None if answerable else "e1",
+        evidence=evidence if answerable else (),
+        evidence_method="single_cell_lookup/v1" if answerable and evidence else None,
+    )
+
+
+@pytest.mark.parametrize("answerable", [True, False])
+def test_training_targets_parse_and_score_as_correct(answerable):
+    ex = example(answerable)
+    p = parse_output(target_text(ex))
+    pred = Prediction(
+        ex.example_id, "t", target_text(ex), p.parse_ok, p.mode, p.answer, p.abstain, p.evidence
+    )
+    s = score_example(ex, pred)
+    assert p.parse_ok and p.mode == "json"
+    if answerable:
+        assert s.correct_norm and s.correct_reference and s.evidence_correct
+    else:
+        assert s.abstained and not s.answered
+
+
+def test_target_without_evidence_label_has_empty_evidence():
+    assert json.loads(target_text(example(evidence=())))["evidence"] == []
+
+
+def test_user_turn_has_exactly_one_image_before_the_text():
+    content = messages(example(), with_target=False)[0]["content"]
+    assert [c["type"] for c in content] == ["image", "text"]
+
+
+@pytest.fixture(scope="module")
+def processor():
+    transformers = pytest.importorskip("transformers")
+    try:
+        return transformers.AutoProcessor.from_pretrained(
+            MODEL, revision=REVISION, cache_dir="artifacts/hf_cache", local_files_only=True
+        )
+    except OSError:
+        pytest.skip("Qwen3-VL processor files are not in the local cache")
+
+
+@pytest.fixture
+def chart(tmp_path):
+    with Image.open(draw_bar_chart(tmp_path / "c.png", [3, 7, 2], size=(640, 480))) as im:
+        return im.convert("RGB")
+
+
+def test_only_the_reply_is_supervised(processor, chart):
+    ex = example()
+    enc = encode(processor, ex, chart, max_length=4096)
+    supervised = [t for t in enc.labels if t != IGNORE_INDEX]
+    assert processor.tokenizer.decode(supervised) == target_text(ex) + "<|im_end|>"
+    first = next(i for i, t in enumerate(enc.labels) if t != IGNORE_INDEX)
+    assert all(t == IGNORE_INDEX for t in enc.labels[:first])  # the whole prompt is masked
+    assert enc.labels[first:] == enc.input_ids[first : len(enc.labels) - 1] + [IGNORE_INDEX]
+
+
+def test_image_tokens_match_the_image_grid(processor, chart):
+    enc = encode(processor, example(), chart, max_length=4096)
+    grid = enc.image_grid_thw[0].tolist()
+    assert enc.n_image_tokens == grid[0] * grid[1] * grid[2] // 4
+    assert enc.input_ids.count(processor.tokenizer.convert_tokens_to_ids("<|vision_start|>")) == 1
+
+
+def test_token_cap_bounds_the_image(processor, chart):
+    full = encode(processor, example(), chart, max_length=4096)
+    capped = encode(processor, example(), chart, 4096, image_kwargs(None, 64))
+    assert capped.n_image_tokens <= 64 < full.n_image_tokens
+
+
+def test_overlong_sequences_are_rejected_not_truncated(processor, chart):
+    with pytest.raises(ValueError, match="exceeds max_length"):
+        encode(processor, example(), chart, max_length=100)
+
+
+def test_abstention_target_is_supervised(processor, chart):
+    ex = example(answerable=False)
+    enc = encode(processor, ex, chart, max_length=4096)
+    supervised = [t for t in enc.labels if t != IGNORE_INDEX]
+    assert json.loads(processor.tokenizer.decode(supervised).removesuffix("<|im_end|>")) == {
+        "answer": None,
+        "abstain": True,
+        "evidence": [],
+    }

@@ -1,0 +1,27 @@
+# Local smoke test of the evaluation path on a Mac (Apple GPU via MPS).
+# Checks that the pipeline runs end to end; its numbers are not reported results.
+stage: smoke-eval-local
+
+model:
+  id: Qwen/Qwen3-VL-2B-Instruct
+  revision: 89644892e4d85e24eaac8bacfd4f463576704203
+  dtype: float16 # same precision as the T4 runs
+  device: mps
+  cache_dir: artifacts/hf_cache
+
+data:
+  examples: artifacts/data/chartqa/examples.jsonl
+  manifest: data/manifests/chartqa_splits.csv
+  images_root: artifacts/raw/chartqa/ChartQA Dataset
+  split: val # test stays untouched until settings are frozen
+  per_slice: 3 # 3 human, 3 machine, 3 per probe type
+
+generation:
+  max_new_tokens: 256 # 128 cut off 2 of 12 base-model replies that listed many evidence items
+  batch_size: 1
+
+image:
+  max_tokens: null # model default
+
+checks:
+  blank_image: 3 # rerun 3 answerable examples on a blank image; outputs should change

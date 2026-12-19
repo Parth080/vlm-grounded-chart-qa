@@ -1,0 +1,139 @@
+"""Chat prompts, training targets and tokenization with answer-only labels (`prompt/v1`).
+
+One user turn holds exactly one image followed by the instruction and question; the assistant
+turn holds the JSON reply defined in `groundedqa.parse`. Training supervises only the assistant
+reply and its end-of-turn token. Sequences are never truncated: an example longer than the
+limit raises an error, because cutting would drop image tokens or the answer.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+
+from groundedqa.schema import Example
+
+PROMPT_VERSION = "prompt/v1"
+IGNORE_INDEX = -100
+
+INSTRUCTION = (
+    "Answer the question using only the chart. Reply with one JSON object and nothing else.\n"
+    'If the chart shows the answer: {"answer": "<answer>", "abstain": false, "evidence": '
+    '[{"series": "<series, or empty if the chart has one series>", "category": "<category>", '
+    '"value": "<value as shown>"}]}\n'
+    "List in evidence the chart values the answer is read from; use an empty list if the answer "
+    "is not read from specific values.\n"
+    'If the chart does not show the information needed: {"answer": null, "abstain": true, '
+    '"evidence": []}\n'
+    "Question: "
+)
+
+
+def user_message(question: str) -> dict:
+    return {
+        "role": "user",
+        "content": [{"type": "image"}, {"type": "text", "text": INSTRUCTION + question}],
+    }
+
+
+def target_text(ex: Example) -> str:
+    """The reply the model is trained to give for an example."""
+    if not ex.answerable:
+        reply = {"answer": None, "abstain": True, "evidence": []}
+    else:
+        reply = {
+            "answer": ex.answers[0],
+            "abstain": False,
+            "evidence": [
+                {"series": e.series, "category": e.category, "value": e.value} for e in ex.evidence
+            ],
+        }
+    return json.dumps(reply, ensure_ascii=False)
+
+
+def messages(ex: Example, with_target: bool) -> list[dict]:
+    msgs = [user_message(ex.question)]
+    if with_target:
+        msgs.append({"role": "assistant", "content": [{"type": "text", "text": target_text(ex)}]})
+    return msgs
+
+
+@dataclass
+class Encoded:
+    input_ids: list[int]
+    labels: list[int]
+    attention_mask: list[int]
+    pixel_values: object
+    image_grid_thw: object
+    n_image_tokens: int
+    n_supervised: int
+
+
+DEFAULT_MIN_TOKENS = 64  # the Qwen3-VL processor default (65,536 px)
+
+
+def image_kwargs(min_tokens: int | None, max_tokens: int | None, token_px: int = 32) -> dict:
+    """Processor kwargs that bound the visual tokens per image (one token = token_px² pixels).
+
+    The processor needs both bounds, so a missing minimum falls back to the model default,
+    lowered to the maximum when the maximum is smaller.
+    """
+    if min_tokens is None and max_tokens is None:
+        return {}
+    if max_tokens is None:
+        raise ValueError("a minimum without a maximum is not supported")
+    if min_tokens is None:
+        min_tokens = min(DEFAULT_MIN_TOKENS, max_tokens)
+    if min_tokens > max_tokens:
+        raise ValueError(f"min_tokens {min_tokens} exceeds max_tokens {max_tokens}")
+    px = token_px * token_px
+    return {
+        "images_kwargs": {
+            "size": {"shortest_edge": min_tokens * px, "longest_edge": max_tokens * px}
+        }
+    }
+
+
+def encode(
+    processor, ex: Example, image, max_length: int, img_kwargs: dict | None = None
+) -> Encoded:
+    """Tokenize prompt + target; labels are IGNORE_INDEX everywhere except the reply."""
+    img_kwargs = img_kwargs or {}
+    full_text = processor.apply_chat_template(messages(ex, True), tokenize=False)
+    prompt_text = processor.apply_chat_template(
+        messages(ex, False), tokenize=False, add_generation_prompt=True
+    )
+    full = processor(text=[full_text], images=[image], return_tensors="pt", **img_kwargs)
+    prompt = processor(text=[prompt_text], images=[image], return_tensors="pt", **img_kwargs)
+
+    ids = full["input_ids"][0].tolist()
+    prompt_ids = prompt["input_ids"][0].tolist()
+    if ids[: len(prompt_ids)] != prompt_ids:
+        raise ValueError(f"{ex.example_id}: prompt is not a prefix of the full sequence")
+    if len(ids) > max_length:
+        raise ValueError(f"{ex.example_id}: {len(ids)} tokens exceeds max_length {max_length}")
+
+    image_token_id = processor.image_token_id
+    n_image = sum(t == image_token_id for t in ids)
+    expected = int(full["image_grid_thw"][0].prod()) // processor.image_processor.merge_size**2
+    if n_image != expected:
+        raise ValueError(f"{ex.example_id}: {n_image} image tokens, expected {expected}")
+
+    end_id = processor.tokenizer.convert_tokens_to_ids("<|im_end|>")
+    reply_end = len(ids)
+    while reply_end > len(prompt_ids) and ids[reply_end - 1] != end_id:
+        reply_end -= 1  # drop what follows the final <|im_end|> (a newline)
+    labels = [IGNORE_INDEX] * len(ids)
+    labels[len(prompt_ids) : reply_end] = ids[len(prompt_ids) : reply_end]
+    if reply_end <= len(prompt_ids) or labels[reply_end - 1] != end_id:
+        raise ValueError(f"{ex.example_id}: reply is missing its end-of-turn token")
+
+    return Encoded(
+        input_ids=ids,
+        labels=labels,
+        attention_mask=full["attention_mask"][0].tolist(),
+        pixel_values=full["pixel_values"],
+        image_grid_thw=full["image_grid_thw"],
+        n_image_tokens=n_image,
+        n_supervised=reply_end - len(prompt_ids),
+    )
