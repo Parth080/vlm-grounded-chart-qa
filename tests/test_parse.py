@@ -1,0 +1,92 @@
+import pytest
+
+from groundedqa.parse import parse_output
+from groundedqa.schema import Evidence
+
+
+def test_parses_answer_with_evidence():
+    p = parse_output(
+        '{"answer": "42.3", "abstain": false, '
+        '"evidence": [{"series": "Revenue", "category": "2019", "value": 42.3}]}'
+    )
+    assert p.parse_ok and p.mode == "json"
+    assert p.answer == "42.3" and not p.abstain
+    assert p.evidence == [Evidence("Revenue", "2019", "42.3")]
+
+
+def test_parses_abstention():
+    p = parse_output('{"answer": null, "abstain": true, "evidence": []}')
+    assert p.parse_ok and p.abstain and p.answer is None and p.evidence == []
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        '```json\n{"answer": "7", "abstain": false, "evidence": []}\n```',
+        '<think>reading the bars</think>{"answer": "7", "abstain": false, "evidence": []}',
+        'Here you go: {"answer": 7, "abstain": false} Hope that helps.',
+        '{"answer": "7", "abstain": false, "evidence": [{"category": "A", "value": 7}]}',
+    ],
+)
+def test_tolerates_wrappers_and_optional_fields(raw):
+    p = parse_output(raw)
+    assert p.parse_ok and p.answer == "7" and not p.abstain
+
+
+def test_integer_valued_floats_lose_the_trailing_zero():
+    assert parse_output('{"answer": 2019.0, "abstain": false}').answer == "2019"
+
+
+def test_braces_inside_strings_do_not_break_extraction():
+    p = parse_output('{"answer": "a {b} c", "abstain": false, "evidence": []}')
+    assert p.parse_ok and p.answer == "a {b} c"
+
+
+@pytest.mark.parametrize(
+    "raw, error",
+    [
+        ('{"answer": "7", "abstain": "no"}', "must be true or false"),
+        ('{"answer": "7"}', "must be true or false"),
+        ('{"answer": "7", "abstain": true, "evidence": []}', "abstain is true"),
+        (
+            '{"answer": null, "abstain": true, "evidence": [{"category": "x", "value": 1}]}',
+            "abstain is true",
+        ),
+        ('{"answer": "", "abstain": false}', "answer is empty"),
+        ('{"answer": "7", "abstain": false, "evidence": {"category": "x"}}', "must be a list"),
+        ('{"answer": "7", "abstain": false, "evidence": [{"value": 1}]}', "need 'category'"),
+        ('{"answer": ["7"], "abstain": false}', "string or number"),
+        ('{"answer": "7", "abstain": false', "incomplete JSON"),
+        ('{"answer": "7", "abstain": fals}', "invalid JSON"),
+        ("   ", "empty output"),
+    ],
+)
+def test_rejects_malformed_or_inconsistent_json(raw, error):
+    p = parse_output(raw)
+    assert not p.parse_ok
+    assert error in p.error
+
+
+def test_plain_text_falls_back_and_is_marked():
+    p = parse_output("42.3\n(read from the 2019 bar)")
+    assert p.parse_ok and p.mode == "text_fallback" and p.answer == "42.3" and p.evidence == []
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "The chart does not show data for 2031.",
+        "This information is not shown in the chart.",
+        "Cannot be determined from the chart.",
+        "Unanswerable",
+    ],
+)
+def test_plain_text_refusals_count_as_abstentions(raw):
+    p = parse_output(raw)
+    assert p.parse_ok and p.mode == "text_fallback" and p.abstain and p.answer is None
+
+
+def test_broken_json_is_not_reread_as_text():
+    # A malformed object must not become a "plain answer" that could be scored as correct.
+    p = parse_output('{"answer": "42", "abstain": fals}')
+    assert not p.parse_ok and p.mode == "json"

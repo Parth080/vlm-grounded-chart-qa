@@ -109,6 +109,7 @@ class Prediction:
     run_id: str
     raw_text: str
     parse_ok: bool
+    parse_mode: str | None = None  # json | text_fallback | none
     answer: str | None = None
     abstain: bool = False
     evidence: list[Evidence] = field(default_factory=list)

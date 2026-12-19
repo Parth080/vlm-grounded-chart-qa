@@ -1,0 +1,141 @@
+"""Parse raw model text into a structured answer.
+
+The model is asked to reply with one JSON object:
+
+    {"answer": "42.3", "abstain": false,
+     "evidence": [{"series": "Revenue", "category": "2019", "value": "42.3"}]}
+
+or, when the chart does not contain the answer:
+
+    {"answer": null, "abstain": true, "evidence": []}
+
+Parsing rules (version `output/v1`):
+- `<think>...</think>` blocks and Markdown code fences are removed first.
+- If the text contains a JSON object, the first complete one is parsed strictly. A malformed,
+  inconsistent or unfinished (truncated) object is a parse failure; it is never re-read as
+  free text.
+- Otherwise the text is read as a plain answer (mode `text_fallback`), with no evidence. It
+  counts as an abstention when it matches a refusal phrase. This mode exists so models that
+  ignore the format can still be scored; its use is counted.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass, field
+
+from groundedqa.schema import Evidence
+
+OUTPUT_FORMAT = "output/v1"
+
+_THINK = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
+_FENCE = re.compile(r"```(?:json)?\s*(.*?)```", re.DOTALL | re.IGNORECASE)
+_REFUSAL = re.compile(
+    r"\b(not (shown|present|available|provided|included|given|visible|displayed)"
+    r"|cannot be (determined|answered|found)|can ?not (determine|answer|tell)"
+    r"|no (data|information) (is )?(available|shown|provided)|does not (show|contain|include)"
+    r"|doesn't (show|contain|include)|unanswerable|insufficient information)\b",
+    re.IGNORECASE,
+)
+
+
+@dataclass
+class Parsed:
+    parse_ok: bool
+    mode: str  # json | text_fallback | none
+    answer: str | None = None
+    abstain: bool = False
+    evidence: list[Evidence] = field(default_factory=list)
+    error: str | None = None
+
+
+def _first_json_object(text: str) -> str | None:
+    """Return the first balanced {...} span, respecting strings and escapes."""
+    start = text.find("{")
+    while start != -1:
+        depth, in_str, escaped = 0, False, False
+        for i in range(start, len(text)):
+            ch = text[i]
+            if in_str:
+                if escaped:
+                    escaped = False
+                elif ch == "\\":
+                    escaped = True
+                elif ch == '"':
+                    in_str = False
+            elif ch == '"':
+                in_str = True
+            elif ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+                if depth == 0:
+                    return text[start : i + 1]
+        start = text.find("{", start + 1)
+    return None
+
+
+def _scalar(value) -> str | None:
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    if isinstance(value, (int, float, str)):
+        return str(value).strip()
+    raise ValueError(f"expected a string or number, got {type(value).__name__}")
+
+
+def _from_json(obj: dict) -> Parsed:
+    if not isinstance(obj, dict):
+        return Parsed(False, "json", error="top-level JSON is not an object")
+    try:
+        answer = _scalar(obj.get("answer"))
+        abstain = obj.get("abstain")
+        if not isinstance(abstain, bool):
+            raise ValueError("'abstain' must be true or false")
+        raw_evidence = obj.get("evidence", [])
+        if not isinstance(raw_evidence, list):
+            raise ValueError("'evidence' must be a list")
+        evidence = []
+        for item in raw_evidence:
+            if not isinstance(item, dict):
+                raise ValueError("each evidence item must be an object")
+            category, value = _scalar(item.get("category")), _scalar(item.get("value"))
+            if not category or value is None or value == "":
+                raise ValueError("evidence items need 'category' and 'value'")
+            evidence.append(Evidence(_scalar(item.get("series")) or "", category, value))
+    except ValueError as e:
+        return Parsed(False, "json", error=str(e))
+
+    if abstain and (answer or evidence):
+        return Parsed(False, "json", error="abstain is true but an answer or evidence is given")
+    if not abstain and not answer:
+        return Parsed(False, "json", error="abstain is false but the answer is empty")
+    return Parsed(True, "json", answer=answer or None, abstain=abstain, evidence=evidence)
+
+
+def parse_output(raw: str) -> Parsed:
+    text = _THINK.sub("", raw or "")
+    fenced = _FENCE.search(text)
+    if fenced:
+        text = fenced.group(1)
+    text = text.strip()
+    if not text:
+        return Parsed(False, "none", error="empty output")
+
+    span = _first_json_object(text)
+    if span is not None:
+        try:
+            return _from_json(json.loads(span))
+        except json.JSONDecodeError as e:
+            return Parsed(False, "json", error=f"invalid JSON: {e.msg}")
+
+    if "{" in text:
+        return Parsed(False, "json", error="incomplete JSON object (output may be truncated)")
+    if _REFUSAL.search(text):
+        return Parsed(True, "text_fallback", answer=None, abstain=True)
+    answer = text.splitlines()[0].strip()
+    return Parsed(True, "text_fallback", answer=answer, abstain=False)
