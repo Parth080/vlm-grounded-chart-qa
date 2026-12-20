@@ -98,7 +98,7 @@ def _sh(*args: str) -> None:
 # The GPU is attached at launch (`run.with_options(gpu=GPU)`).
 @app.function(image=image, volumes={VOL: volume}, cpu=2.0, memory=16384, timeout=GPU_TIMEOUT)
 def run(commands_json: str, commit: str) -> None:
-    """One T4: run project scripts in order; the Volume is committed every 5 minutes and at exit."""
+    """One T4: run project scripts in order; the Volume is committed every 2 minutes and at exit."""
     _setup(commit)
     if not (Path(VOL) / "data/chartqa/examples.jsonl").is_file():
         raise SystemExit("data missing in the Volume: run --action upload first")
@@ -106,7 +106,7 @@ def run(commands_json: str, commit: str) -> None:
     stop = threading.Event()
 
     def commit_periodically() -> None:
-        while not stop.wait(300):
+        while not stop.wait(120):  # a preempted container loses at most ~2 minutes
             volume.commit()
 
     threading.Thread(target=commit_periodically, daemon=True).start()

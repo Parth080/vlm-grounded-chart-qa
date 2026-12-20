@@ -15,7 +15,7 @@ data:
   manifest: data/manifests/chartqa_splits.csv
   images_root: ${DATA_DIR}/raw/chartqa/ChartQA Dataset
   split: test
-  per_slice: null # every test question (2,500) and probe (512)
+  per_slice: null # every test question (2,500) and probe (994: probes/v1 and v2)
 
 generation:
   max_new_tokens: 384

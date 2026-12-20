@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import os
 import time
 from pathlib import Path
 
@@ -63,31 +64,57 @@ def main() -> None:
         )
         img_kw = image_kwargs(img.get("min_tokens"), img.get("max_tokens"))
 
-        gens, preds = [], []
-        bs = g["batch_size"]
-        wall_start = time.perf_counter()
-        for i in range(0, len(examples), bs):
-            chunk = examples[i : i + bs]
-            batch = [(e, Image.open(root / e.image_path).convert("RGB")) for e in chunk]
-            out = generate(model, processor, batch, g["max_new_tokens"], img_kw, prompt)
-            for e, gen in zip(chunk, out, strict=True):
-                p = parse_output(gen.text)
-                gens.append(gen.__dict__)
-                preds.append(
-                    Prediction(
-                        example_id=e.example_id,
-                        run_id=run.run_id,
-                        raw_text=gen.text,
-                        parse_ok=p.parse_ok,
-                        parse_mode=p.mode,
-                        answer=p.answer,
-                        abstain=p.abstain,
-                        evidence=p.evidence,
-                        error=p.error,
-                    )
-                )
-            print(f"{min(i + bs, len(examples))}/{len(examples)}", flush=True)
+        # Progress is appended to a partial file after every batch, so a restarted job (e.g. a
+        # preempted cloud container) continues where it stopped instead of starting over.
+        partial = Path("artifacts/partial") / f"{stage}-{sha256_bytes(cfg_bytes)[:12]}.jsonl"
+        partial.parent.mkdir(parents=True, exist_ok=True)
+        wanted = {e.example_id for e in examples}
+        done: dict[str, dict] = {}
+        if partial.is_file():
+            for line in partial.open(encoding="utf-8"):
+                if line.strip():
+                    row = json.loads(line)
+                    if row["example_id"] in wanted:
+                        done[row["example_id"]] = row
+        run.data["resumed_examples"] = len(done)
+        if done:
+            print(
+                f"resuming: {len(done)} of {len(examples)} examples already generated", flush=True
+            )
 
+        bs = g["batch_size"]
+        todo = [e for e in examples if e.example_id not in done]
+        wall_start = time.perf_counter()
+        with partial.open("a", encoding="utf-8") as sink:
+            for i in range(0, len(todo), bs):
+                chunk = todo[i : i + bs]
+                batch = [(e, Image.open(root / e.image_path).convert("RGB")) for e in chunk]
+                out = generate(model, processor, batch, g["max_new_tokens"], img_kw, prompt)
+                for gen in out:
+                    row = gen.__dict__
+                    done[row["example_id"]] = row
+                    sink.write(json.dumps(row, ensure_ascii=False) + "\n")
+                sink.flush()
+                os.fsync(sink.fileno())
+                print(f"{len(done)}/{len(examples)}", flush=True)
+
+        gens = [done[e.example_id] for e in examples]
+        preds = []
+        for row in gens:
+            parsed = parse_output(row["text"])
+            preds.append(
+                Prediction(
+                    example_id=row["example_id"],
+                    run_id=run.run_id,
+                    raw_text=row["text"],
+                    parse_ok=parsed.parse_ok,
+                    parse_mode=parsed.mode,
+                    answer=parsed.answer,
+                    abstain=parsed.abstain,
+                    evidence=parsed.evidence,
+                    error=parsed.error,
+                )
+            )
         wall_seconds = time.perf_counter() - wall_start
         scores = [score_example(e, p) for e, p in zip(examples, preds, strict=True)]
         metrics = [{"run_id": run.run_id, **r} for r in summarize_by_slice(scores)]
@@ -155,6 +182,7 @@ def main() -> None:
     for r in metrics:
         if r["slice"].endswith("/all"):
             print(f"{r['metric']:26s} {r['version']:20s} {r['numerator']}/{r['denominator']}")
+    partial.unlink(missing_ok=True)  # the run directory now holds everything
     print(f"run: {run.dir}")
     if args.run_dir_file:
         args.run_dir_file.write_text(str(run.dir))
