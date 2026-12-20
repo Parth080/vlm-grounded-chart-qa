@@ -7,7 +7,8 @@ script kernel that runs it, and fetch outputs when it finishes.
     uv run python scripts/kaggle_submit.py fetch  --user USER --job eval-smoke
 
 Credentials come from the environment or a local .env (KAGGLE_API_TOKEN, or KAGGLE_API_KEY
-holding the same token). The working tree must be clean, so a run always maps to a commit.
+holding the same token; KAGGLE_HF_TOKEN_DATASET names the private dataset used by --hf-token).
+The working tree must be clean, so a run always maps to a commit.
 """
 
 from __future__ import annotations
@@ -22,9 +23,10 @@ import time
 from importlib import metadata
 from pathlib import Path
 
+from groundedqa.localenv import load_dotenv, required
+
 PREFIX = "vlm-adapters"
 CODE_DATASET = f"{PREFIX}-code"
-TOKEN_DATASET = "hf-token"  # private dataset holding hf.env; attached only with --hf-token
 STAGING = Path("artifacts/kaggle")
 # Libraries installed on Kaggle at the versions used locally. Torch stays as Kaggle ships it;
 # training jobs add their libraries with --extra (kept out of evaluation jobs so pip cannot
@@ -33,12 +35,7 @@ PINNED = ("transformers", "accelerate", "pyyaml", "huggingface-hub")
 
 
 def load_credentials() -> None:
-    env = Path(".env")
-    if env.is_file():
-        for line in env.read_text().splitlines():
-            key, sep, value = line.partition("=")
-            if sep and key.strip() and not line.lstrip().startswith("#"):
-                os.environ.setdefault(key.strip(), value.strip().strip("'\""))
+    load_dotenv()
     if "KAGGLE_API_TOKEN" not in os.environ and "KAGGLE_API_KEY" in os.environ:
         os.environ["KAGGLE_API_TOKEN"] = os.environ["KAGGLE_API_KEY"]
 
@@ -52,19 +49,26 @@ def git(*args: str) -> str:
     return subprocess.run(["git", *args], capture_output=True, text=True, check=True).stdout.strip()
 
 
+def token_dataset() -> str:
+    """Slug of the user's private dataset holding hf.env; attached only with --hf-token."""
+    return required("KAGGLE_HF_TOKEN_DATASET", "the private Kaggle dataset holding hf.env")
+
+
 def check_token_dataset_private(user: str) -> None:
     """Refuse to attach the Hub token unless its dataset is private. Never reads its contents."""
     from kaggle.api.kaggle_api_extended import KaggleApi
+
+    name = token_dataset()
 
     api = KaggleApi()
     api.authenticate()
     found = [
         d
-        for d in api.dataset_list(mine=True, search=TOKEN_DATASET)
-        if str(getattr(d, "ref", "")) == f"{user}/{TOKEN_DATASET}"
+        for d in api.dataset_list(mine=True, search=name)
+        if str(getattr(d, "ref", "")) == f"{user}/{name}"
     ]
     if len(found) != 1 or getattr(found[0], "is_private", None) is not True:
-        raise SystemExit(f"{user}/{TOKEN_DATASET} must exist and be private; not attaching it")
+        raise SystemExit(f"{user}/{name} must exist and be private; not attaching it")
 
 
 def upload_code(user: str) -> str:
@@ -128,7 +132,7 @@ def push_kernel(
         "enable_gpu": True,
         "enable_internet": True,
         "dataset_sources": [f"{user}/{CODE_DATASET}"]
-        + ([f"{user}/{TOKEN_DATASET}"] if hf_token else []),
+        + ([f"{user}/{token_dataset()}"] if hf_token else []),
         "machine_shape": "NvidiaTeslaT4",
     }
     (folder / "kernel-metadata.json").write_text(json.dumps(meta, indent=2))

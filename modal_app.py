@@ -1,9 +1,10 @@
 """Modal app for this project: one app and one Volume, both named `vlm-grounded-chart-qa`.
 
-Always run with the project's Modal profile; the app refuses any other:
+Set GROUNDEDQA_MODAL_PROFILE (the Modal profile to use) and GROUNDEDQA_MODAL_CAP_USD (monthly
+spending cap) in the environment or a local, gitignored .env. The app refuses any other profile:
 
-    MODAL_PROFILE=parth-abhang uv run modal run modal_app.py --action upload
-    MODAL_PROFILE=parth-abhang uv run modal run --detach modal_app.py --action run --hours 1.5 \\
+    MODAL_PROFILE=<profile> uv run modal run modal_app.py --action upload
+    MODAL_PROFILE=<profile> uv run modal run --detach modal_app.py --action run --hours 1.5 \\
         --commands '[["scripts/evaluate.py", "--config", "configs/x.yaml"]]'
 
 - `upload` (runs on this machine, no Modal compute): copies the locally prepared examples file and
@@ -33,7 +34,6 @@ from pathlib import Path
 import modal
 
 APP = "vlm-grounded-chart-qa"
-PROFILE = "parth-abhang"
 VOL = "/vol"
 REPO = "/root/repo"
 HERE = Path(__file__).resolve().parent
@@ -42,8 +42,13 @@ HERE = Path(__file__).resolve().parent
 GPU = "T4"  # the README's target GPU and Modal's cheapest; reported numbers come from it
 GPU_TIMEOUT = 4 * 3600  # hard cap per job (seconds)
 
-if modal.is_local() and os.environ.get("MODAL_PROFILE") != PROFILE:
-    raise SystemExit(f"set MODAL_PROFILE={PROFILE}: this project runs only under that profile")
+if modal.is_local():
+    from groundedqa.localenv import load_dotenv, required
+
+    load_dotenv(HERE / ".env")
+    _profile = required("GROUNDEDQA_MODAL_PROFILE", "the Modal profile this project runs under")
+    if os.environ.get("MODAL_PROFILE") != _profile:
+        raise SystemExit("MODAL_PROFILE must match GROUNDEDQA_MODAL_PROFILE: refusing to run")
 
 app = modal.App(APP)
 volume = modal.Volume.from_name(APP, create_if_missing=True)

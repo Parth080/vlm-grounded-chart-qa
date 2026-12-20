@@ -1,17 +1,19 @@
-"""Spending cap for the shared Modal workspace (runs on the laptop; uses no Modal compute).
+"""Monthly spending cap for a Modal workspace (runs locally; uses no Modal compute).
 
     uv run python scripts/modal_budget.py status
     uv run python scripts/modal_budget.py check --job-hours 3.5   # exit 1 if over the cap
     uv run python scripts/modal_budget.py watch                   # stop our app near the cap
 
-The cap is on the whole workspace's metered cost this calendar month, every project included,
-because they share one credit balance (the larger of the billing summary and the summed
-report). Modal's billing report runs about an hour behind, so:
+Settings come from the environment or a local, gitignored .env: GROUNDEDQA_MODAL_PROFILE (the
+Modal profile to use) and GROUNDEDQA_MODAL_CAP_USD (the cap). The cap is on the workspace's
+total metered cost this calendar month, all apps included, since they draw on one balance (the
+larger of the billing summary and the summed report). The billing report runs about an hour
+behind, so:
 - projected = reported cost + our running time since the last reported hour, priced at our
   job's hourly rate;
-- other projects' unreported usage is unknown, so launches and the watcher keep `MARGIN` dollars
+- other apps' unreported usage is unknown, so launches and the watcher keep `MARGIN_USD` dollars
   below the cap.
-The watcher stops only this project's app, never another project's.
+The watcher stops only this project's app, never another app.
 """
 
 from __future__ import annotations
@@ -24,19 +26,26 @@ import sys
 import time
 from datetime import UTC, datetime, timedelta
 
+from groundedqa.localenv import load_dotenv, required
+
 APP = "vlm-grounded-chart-qa"
-PROFILE = "parth-abhang"
-CAP_USD = float(os.environ.get("MODAL_CAP_USD", "29"))
-MARGIN_USD = 0.5  # for other projects' usage not yet in the report
+MARGIN_USD = 0.5  # for other apps' usage not yet in the report
+
+
+def cap_usd() -> float:
+    return float(required("GROUNDEDQA_MODAL_CAP_USD", "the workspace's monthly spending cap"))
+
+
 # One t4_job container: T4 $0.54/h + 2 cores x $0.0473/h + 16 GiB x $0.008/h (modal billing rates,
 # read 2026-12-21).
 JOB_USD_PER_HOUR = 0.54 + 2 * 0.0473 + 16 * 0.008
 
 
 def _modal(*args: str) -> str:
-    env = {**os.environ, "MODAL_PROFILE": PROFILE}
+    profile = required("GROUNDEDQA_MODAL_PROFILE", "the Modal profile this project runs under")
+    env = {**os.environ, "MODAL_PROFILE": profile}
     if args[0] == "billing":
-        args = (*args, "--profile", PROFILE)
+        args = (*args, "--profile", profile)
     out = subprocess.run(
         ["modal", *args], capture_output=True, text=True, env=env, check=False, timeout=180
     )
@@ -91,7 +100,7 @@ def projected() -> dict:
         "reported_until_utc": covered_until.isoformat(timespec="minutes"),
         "ours_unreported_usd": round(unreported, 2),
         "projected_usd": round(cost + unreported, 2),
-        "cap_usd": CAP_USD,
+        "cap_usd": cap_usd(),
         "margin_usd": MARGIN_USD,
     }
 
@@ -113,6 +122,8 @@ def main() -> None:
     w = sub.add_parser("watch")
     w.add_argument("--every-min", type=float, default=10)
     args = ap.parse_args()
+    load_dotenv()
+    cap = cap_usd()
 
     if args.cmd == "status":
         print(json.dumps(projected(), indent=2))
@@ -121,10 +132,10 @@ def main() -> None:
         job = args.job_hours * JOB_USD_PER_HOUR
         after = p["projected_usd"] + job
         print(json.dumps({**p, "job_usd": round(job, 2), "after_job_usd": round(after, 2)}))
-        if after > CAP_USD - MARGIN_USD:
+        if after > cap - MARGIN_USD:
             print(
                 f"BUDGET: launch refused: ${after:.2f} projected after this job, "
-                f"cap ${CAP_USD:.2f} minus ${MARGIN_USD:.2f} margin",
+                f"cap ${cap:.2f} minus ${MARGIN_USD:.2f} margin",
                 file=sys.stderr,
             )
             sys.exit(1)
@@ -132,7 +143,7 @@ def main() -> None:
         while True:
             p = projected()
             print(datetime.now().strftime("%H:%M"), json.dumps(p), flush=True)
-            if p["projected_usd"] >= CAP_USD - MARGIN_USD:
+            if p["projected_usd"] >= cap - MARGIN_USD:
                 print("BUDGET: cap reached, stopping our app", file=sys.stderr, flush=True)
                 stop_our_apps()
                 sys.exit(2)
