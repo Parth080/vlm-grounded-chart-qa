@@ -1,4 +1,11 @@
-from groundedqa.data.probes import chart_words, make_probe
+import pytest
+
+from groundedqa.data.probes import (
+    chart_words,
+    make_granularity_probe,
+    make_metric_probe,
+    make_probe,
+)
 from groundedqa.schema import Evidence, Example
 
 SHA = "0" * 64
@@ -77,3 +84,66 @@ def test_whole_word_swap_does_not_touch_substrings():
     words = chart_words(["Country", "Share"], [["Niger", "12"], ["Nigeria", "30"]], None)
     p = make_probe(parent("Compare Niger to Nigeria for Niger", "Niger"), words)
     assert p.question.count("Nigeria") == 1 and "Niger " not in p.question + " "
+
+
+def test_granularity_probe_asks_for_a_sub_year_period_on_a_yearly_chart():
+    p = make_granularity_probe(
+        parent("What was the revenue in 2017?", "2017"), YEARS, ["2015", "2016", "2017*"]
+    )
+    assert p is not None and p.probe_category == "absent_granularity"
+    assert (
+        p.example_id.endswith("-pg")
+        and "2017" in p.question
+        and p.question != "What was the revenue in 2017?"
+    )
+    assert not p.answerable and p.evidence == ()
+
+
+def test_no_granularity_probe_unless_every_row_is_a_year_and_no_sub_year_text():
+    par = parent("What was the revenue in 2017?", "2017")
+    assert make_granularity_probe(par, YEARS, ["2016", "Total"]) is None
+    quarterly = chart_words(["Quarter", "Revenue"], [["Q1 2017", "3"]], None)
+    assert make_granularity_probe(par, quarterly, ["2016", "2017"]) is None
+
+
+def test_metric_probe_swaps_the_measure_within_its_family():
+    words = chart_words(["Year", "Revenue in million USD"], [["2019", "42.3"]], None)
+    p = make_metric_probe(parent("What was the revenue of Acme in 2019?", "2019"), words)
+    assert p is not None and p.probe_category == "absent_metric" and p.example_id.endswith("-pm")
+    swapped = p.question.removeprefix("What was the ").removesuffix(" of Acme in 2019?")
+    assert swapped in {"net income", "operating income", "profit", "EBITDA"}
+
+
+def test_metric_probe_avoids_measures_shown_on_the_chart():
+    words = chart_words(
+        ["Year", "Revenue", "Net income", "Operating income", "Profit"],
+        [["2019", "1", "2", "3", "4"]],
+        None,
+    )
+    p = make_metric_probe(parent("What was the revenue in 2019?", "2019"), words)
+    assert p.question == "What was the EBITDA in 2019?"
+
+
+def test_metric_probe_needs_the_asked_measure_on_the_chart():
+    words = chart_words(["Year", "Number of users"], [["2019", "5"]], None)
+    assert make_metric_probe(parent("What was the revenue in 2019?", "2019"), words) is None
+
+
+def test_metric_swap_keeps_sentence_case_mid_sentence():
+    words = chart_words(["Year", "Exports in billion USD"], [["2019", "5"]], None)
+    p = make_metric_probe(parent("What were Kuwait's exports in 2019?", "2019"), words)
+    assert p.question == "What were Kuwait's imports in 2019?"
+
+
+@pytest.mark.parametrize(
+    "question",
+    ["What was the net revenue of Acme in 2019?", "What was the sales value of Acme in 2019?"],
+)
+def test_metric_probe_skips_qualified_or_compound_measures(question):
+    words = chart_words(["Year", "Revenue and sales value"], [["2019", "5"]], None)
+    assert make_metric_probe(parent(question, "2019"), words) is None
+
+
+def test_granularity_probe_skips_a_year_used_as_part_of_a_name():
+    q = "How much were the player expenses in the 2017 season?"
+    assert make_granularity_probe(parent(q, "2017"), YEARS, ["2016", "2017"]) is None

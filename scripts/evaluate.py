@@ -53,6 +53,8 @@ def main() -> None:
         metrics_version=METRICS_VERSION,
     ) as run:
         examples = select(load_split(d["examples"], d["manifest"], d["split"]), d.get("per_slice"))
+        if d.get("probe_categories"):  # evaluate only these probe types
+            examples = [e for e in examples if e.probe_category in d["probe_categories"]]
         examples = examples[shard::num_shards]
         root = Path(d["images_root"])
         run.data["device"] = device_info(m["device"])

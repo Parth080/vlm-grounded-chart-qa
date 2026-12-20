@@ -21,7 +21,7 @@ LANGUAGE_TARGETS = r".*language_model.*\.(q_proj|k_proj|v_proj|o_proj|gate_proj|
 
 def select_sft(
     examples: Sequence[Example],
-    n_probes: int,
+    n_probes: int | dict[str, int],
     n_labeled: int,
     n_human: int,
     n_unlabeled: int,
@@ -30,7 +30,8 @@ def select_sft(
     """Deterministic SFT mix from one split.
 
     Probes are drawn first and their parents always join the evidence-labeled group, so the
-    model sees each unanswerable question next to its answerable twin. Remaining quotas are
+    model sees each unanswerable question next to its answerable twin. `n_probes` is a total, or
+    a count per probe category (so that one common category cannot dominate). Remaining quotas are
     filled from human-written questions without labels and machine questions without labels.
     """
     rng = random.Random(seed)
@@ -43,7 +44,13 @@ def select_sft(
         e for e in pool if e.answerable and not e.evidence and e.question_source == "machine"
     ]
 
-    chosen_probes = rng.sample(probes, min(n_probes, len(probes)))
+    if isinstance(n_probes, dict):
+        chosen_probes = []
+        for category in sorted(n_probes):
+            pool_c = [p for p in probes if p.probe_category == category]
+            chosen_probes += rng.sample(pool_c, min(n_probes[category], len(pool_c)))
+    else:
+        chosen_probes = rng.sample(probes, min(n_probes, len(probes)))
     parents = sorted({p.parent_id for p in chosen_probes if p.parent_id in by_id})
     chosen_labeled = [by_id[i] for i in parents]
     if len(chosen_labeled) < n_labeled:

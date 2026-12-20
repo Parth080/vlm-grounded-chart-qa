@@ -1,4 +1,4 @@
-"""Counterfactual probes: questions about things a chart does not contain (`probes/v1`).
+"""Counterfactual probes: questions about things a chart does not contain (`probes/v2`).
 
 Each probe is made from an answerable single-value lookup question (its parent) by replacing
 the row it asks about with one that is absent from the chart, keeping every other word:
@@ -6,6 +6,15 @@ the row it asks about with one that is absent from the chart, keeping every othe
 - absent_year: the year is replaced by a year outside the chart's range, at least 3 years past
   the latest or before the earliest year shown, so the answer cannot be read or estimated.
 - absent_country: the country is replaced by another country.
+
+Added in v2 (v1 probes are unchanged, so earlier results on them stay valid):
+
+- absent_granularity: on a chart of yearly values, the year is replaced by a month, quarter or
+  half of that year ("in 2019" -> "in March 2019"). The chart shows no sub-year values.
+- absent_metric: the measure the question asks for is replaced by a different measure of the
+  same family ("revenue" -> "net income", "exports" -> "imports"). Generated for validation and
+  test only, never for training, so it measures whether abstention generalizes to a kind of
+  missing information the model was not trained on.
 
 A replacement is used only if it appears nowhere in the chart's text: table header and cells,
 title, axis labels, legend and series names. Choices are deterministic per parent ID.
@@ -25,7 +34,7 @@ from pathlib import Path
 from groundedqa.answers import is_year
 from groundedqa.schema import Example
 
-VERSION = "probes/v1"
+VERSION = "probes/v2"
 MIN_YEAR_GAP = 3
 
 # Countries common in ChartQA charts. Used both to recognize a country category and as the pool
@@ -118,6 +127,107 @@ def make_probe(parent: Example, words: str) -> Example | None:
     return replace(
         parent,
         example_id=f"{parent.example_id}-p",
+        question=question,
+        answers=(),
+        answerable=False,
+        question_source="generated",
+        probe_category=kind,
+        parent_id=parent.example_id,
+        evidence=(),
+        evidence_method=None,
+    )
+
+
+MONTHS = (
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December",
+)  # fmt: skip
+SUB_YEAR = re.compile(
+    r"\b(january|february|march|april|may|june|july|august|september|october|november|december"
+    r"|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec|q[1-4]|quarter|quarters|half|h[12]"
+    r"|month|monthly|week|weekly)\b"
+)
+
+
+_TIME_WORDS = {"in", "for", "by", "of", "during", "until", "since", "from", "to", "at", "as"}
+
+
+def make_granularity_probe(parent: Example, words: str, row_labels: list[str]) -> Example | None:
+    """Ask for a month, quarter or half of a year on a chart that shows only yearly values."""
+    if not parent.answerable or len(parent.evidence) != 1:
+        return None
+    year = parent.evidence[0].category.rstrip(" *")
+    labels = [label.rstrip(" *") for label in row_labels if label.strip()]
+    if not is_year(year) or not labels or not all(is_year(x) for x in labels):
+        return None
+    if SUB_YEAR.search(words):
+        return None
+    options = [f"{m} {year}" for m in MONTHS]
+    options += [f"the {n} quarter of {year}" for n in ("first", "second", "third", "fourth")]
+    options += [f"the {n} half of {year}" for n in ("first", "second")]
+    # Only where the year is a time ("in 2019"), not part of a name ("the 2019 season").
+    m = re.search(r"(\w+)\W+" + re.escape(year) + r"(?!\d)", parent.question)
+    if m is None or m.group(1).lower() not in _TIME_WORDS:
+        return None
+    new_term = options[_seed(parent.example_id + "/granularity") % len(options)]
+    question = _swap(parent.question, year, new_term)
+    if question is None:
+        return None
+    return _probe(parent, question, "absent_granularity", "-pg")
+
+
+# Measure swaps within a family; a question naming exactly one of these measures, shown on the
+# chart, gets a sibling measure that appears nowhere on the chart. Only families whose members
+# substitute cleanly in a sentence are used: population, deaths, GDP and production swaps produced
+# nonsense such as "births caused by starvation" and were dropped.
+METRIC_FAMILIES = (
+    ("revenue", "net income", "operating income", "profit", "EBITDA"),
+    ("sales", "profit", "net income", "operating income"),
+    ("net income", "revenue", "operating income", "EBITDA"),
+    ("profit", "revenue", "EBITDA", "operating costs"),
+    ("exports", "imports"),
+    ("imports", "exports"),
+    ("unemployment rate", "employment rate", "labor force participation rate"),
+)
+# A measure word with one of these qualifiers before it, or as part of a compound, is skipped.
+_QUALIFIERS = {"net", "gross", "operating", "annual", "to"}
+_COMPOUNDS = {"value", "volume", "volumes", "values", "per", "to", "growth"}
+_METRIC_WORDS = sorted({f[0] for f in METRIC_FAMILIES}, key=len, reverse=True)
+_METRIC_RE = re.compile(r"\b(" + "|".join(re.escape(m) for m in _METRIC_WORDS) + r")s?\b", re.I)
+
+
+def make_metric_probe(parent: Example, words: str) -> Example | None:
+    """Ask for a different measure of the same family than the one the chart shows."""
+    if not parent.answerable or len(parent.evidence) != 1:
+        return None
+    found = {m.group(1).lower() for m in _METRIC_RE.finditer(parent.question)}
+    if len(found) != 1:
+        return None
+    measure = found.pop()
+    if _absent(measure, words):  # the asked measure must be what the chart shows
+        return None
+    family = next(f for f in METRIC_FAMILIES if f[0].lower() == measure)
+    pick = [m for m in family[1:] if _absent(m, words)]
+    if not pick:
+        return None
+    new = pick[_seed(parent.example_id + "/metric") % len(pick)]
+    match = _METRIC_RE.search(parent.question)
+    before = parent.question[: match.start()].lower().split()[-1:] or [""]
+    after = parent.question[match.end() :].lower().split()[:1] or [""]
+    if before[0] in _QUALIFIERS or after[0].strip("?,.") in _COMPOUNDS:
+        return None  # "net revenue", "sales value", "GDP per capita": a swap would read oddly
+    if match.start() == 0 and not new.isupper():
+        new = new[0].upper() + new[1:]
+    question = parent.question[: match.start()] + new + parent.question[match.end() :]
+    return _probe(parent, question, "absent_metric", "-pm")
+
+
+def _probe(parent: Example, question: str, kind: str, suffix: str) -> Example | None:
+    if question == parent.question:
+        return None
+    return replace(
+        parent,
+        example_id=f"{parent.example_id}{suffix}",
         question=question,
         answers=(),
         answerable=False,

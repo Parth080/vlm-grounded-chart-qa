@@ -45,22 +45,58 @@ def label_evidence(root: Path, examples) -> list:
     return out
 
 
+# absent_metric probes are not generated for training: they measure whether abstention
+# generalizes to a kind of missing information the model was not trained on.
+METRIC_PROBE_SPLITS = ("val", "test")
+
+
 def make_probes(root: Path, parents) -> list:
-    """One counterfactual probe per evidence-labeled parent where a safe swap exists."""
-    words: dict[str, str] = {}
-    out = []
+    """Counterfactual probes for each evidence-labeled parent where a safe swap exists.
+
+    The probes/v1 types (year, country) are built exactly as before; probes/v2 adds granularity
+    probes (all splits) and metric probes (validation and test only).
+    """
+    charts: dict[str, tuple[str, list[str]]] = {}
+    v1, v2 = [], []
     for e in parents:
         if not e.evidence:
             continue
-        if e.source_id not in words:
+        if e.source_id not in charts:
             name = e.image_path.rsplit("/", 1)[1]
             header, rows = evidence.read_raw_table(chartqa.table_path(root, e.split, name))
             ann = probes.load_annotation(chartqa.annotation_path(root, e.split, name))
-            words[e.source_id] = probes.chart_words(header, rows, ann)
-        probe = probes.make_probe(e, words[e.source_id])
-        if probe is not None:
-            out.append(probe)
-    return out
+            charts[e.source_id] = (probes.chart_words(header, rows, ann), [r[0] for r in rows if r])
+        words, labels = charts[e.source_id]
+        made = [probes.make_probe(e, words), None, None]
+        made[1] = probes.make_granularity_probe(e, words, labels)
+        if e.split in METRIC_PROBE_SPLITS:
+            made[2] = probes.make_metric_probe(e, words)
+        v1 += [made[0]] if made[0] is not None else []
+        v2 += [p for p in made[1:] if p is not None]
+    return v1 + apply_metric_review(v2)
+
+
+METRIC_REVIEW = Path("data/reviews/metric_probes_review.jsonl")
+
+
+def apply_metric_review(made: list) -> list:
+    """Keep only absent_metric probes a reviewer accepted; every one must have a decision."""
+    decisions = {}
+    if METRIC_REVIEW.is_file():
+        for line in METRIC_REVIEW.open(encoding="utf-8"):
+            row = json.loads(line)
+            decisions[row["example_id"]] = row
+    kept = []
+    for p in made:
+        if p.probe_category != "absent_metric":
+            kept.append(p)
+            continue
+        row = decisions.get(p.example_id)
+        if row is None or row["question"] != p.question:
+            raise SystemExit(f"{p.example_id}: absent_metric probe has no matching review decision")
+        if row["decision"] == "keep":
+            kept.append(p)
+    return kept
 
 
 def main() -> None:

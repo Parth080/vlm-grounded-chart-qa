@@ -122,13 +122,13 @@ LOCAL_EXAMPLES = HERE / "artifacts/data/chartqa/examples.jsonl"
 LOCAL_IMAGES = HERE / "artifacts/raw/chartqa/ChartQA Dataset"
 
 
-def upload_data() -> None:
-    """Copy the laptop-prepared examples and the chart images (PNG only) into the Volume."""
+def upload_data(images: bool = True) -> None:
+    """Copy the laptop-prepared examples and, unless `images` is false, the chart images."""
     if not LOCAL_EXAMPLES.is_file():
         raise SystemExit("prepare the data locally first: scripts/prepare_chartqa.py")
     with volume.batch_upload(force=True) as batch:
         batch.put_file(str(LOCAL_EXAMPLES), "data/chartqa/examples.jsonl")
-        for split in ("train", "val", "test"):
+        for split in ("train", "val", "test") if images else ():
             src = LOCAL_IMAGES / split / "png"
             batch.put_directory(str(src), f"raw/chartqa/ChartQA Dataset/{split}/png")
             print(f"queued {split}: {sum(1 for _ in src.glob('*.png'))} images", flush=True)
@@ -137,8 +137,8 @@ def upload_data() -> None:
 
 @app.local_entrypoint()
 def main(action: str, commands: str = "") -> None:
-    if action == "upload":
-        upload_data()
+    if action in ("upload", "upload-examples"):
+        upload_data(images=action == "upload")
         return
     commit = _local_commit()
     if action == "run":
@@ -147,4 +147,4 @@ def main(action: str, commands: str = "") -> None:
         json.loads(commands)  # fail fast on malformed JSON
         run.with_options(gpu=GPU).remote(commands, commit)
     else:
-        raise SystemExit(f"unknown action {action!r}; use upload or run")
+        raise SystemExit(f"unknown action {action!r}; use upload, upload-examples or run")

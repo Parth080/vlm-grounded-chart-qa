@@ -19,9 +19,14 @@ data:
   manifest: data/manifests/chartqa_splits.csv
   images_root: ${DATA_DIR}/raw/chartqa/ChartQA Dataset
   split: train
-  # 8,000 examples: 2,000 probes and their 2,000 answerable twins (evidence-labeled), 2,500
-  # human-written questions and 1,500 other machine questions. 25% of examples are abstentions.
-  mix: {n_probes: 2000, n_labeled: 2000, n_human: 2500, n_unlabeled: 1500}
+  # 8,000 examples: 2,000 probes (quota per type) with their answerable twins inside 2,000
+  # evidence-labeled examples, 2,500 human-written and 1,500 other machine questions.
+  # 25% of examples are abstentions. absent_metric probes are held out of training.
+  mix:
+    n_probes: {absent_year: 750, absent_country: 450, absent_granularity: 800}
+    n_labeled: 2000
+    n_human: 2500
+    n_unlabeled: 1500
 
 image:
   max_tokens: null # same image size as evaluation

@@ -65,6 +65,8 @@ def main() -> None:
 
     shard_dirs = [Path((tmp / f"shard{k}.txt").read_text().strip()) for k in range(n)]
     examples = select(load_split(d["examples"], d["manifest"], d["split"]), d.get("per_slice"))
+    if d.get("probe_categories"):  # same filter as scripts/evaluate.py
+        examples = [e for e in examples if e.probe_category in d["probe_categories"]]
 
     with Run(
         cfg["stage"],

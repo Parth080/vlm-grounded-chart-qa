@@ -50,13 +50,13 @@ Evidence labels by split: {evidence_counts}.
 
 - **Leakage:** the official ChartQA splits contain the same chart in more than one split under different file names. Checks on image bytes, data tables, and title plus table values found 23 such charts. Copies in train/val are excluded (`exclude_reason`), and the official test split is unchanged.
 - **Evidence labels** (`single_cell_lookup/v1`): only for Statista, Our World in Data and OECD charts, whose tables are the original data. Pew tables were extracted by machine and contain errors, so Pew charts are not labeled. A question is labeled when its numeric answer equals exactly one table cell, the question names that cell's row, and, for multi-series charts, it also names the series.
-- **Probes** (`probes/v1`): built only from evidence-labeled questions on charts kept after exclusions. A swapped year lies at least 3 years outside the years shown; a swapped country appears nowhere on the chart. The replacement term never appears in the chart's table, title, axis labels or legend.
+- **Probes** (`probes/v2`): built only from evidence-labeled questions on charts kept after exclusions, by changing one thing the question asks for: the year (to one at least 3 years outside the chart), the country, the time granularity (a month, quarter or half of a year on a yearly chart), or the measure (to a sibling such as net income for revenue). The replacement never appears in the chart's table, title, axis labels or legend. Measure probes exist only in validation and test, to test generalization, and every one was reviewed by hand (`reviews/metric_probes_review.jsonl`).
 
 ## Quality checks and known limitations
 
 - A fixed sample of 6 test evidence labels was checked against the chart images: 6/6 correct (`../reviews/evidence_labels_test_sample6.jsonl`).
 - A fixed sample of 40 test probes was checked against each chart's labels and year range, 4 of them also against the image: 40/40 valid (`../reviews/probes_test_sample40_first_pass.jsonl`). An independent human review is **pending**.
-- 91% of probes swap a year, so probe types are narrow. Replacement countries are not matched by region, so some probes can be rejected from world knowledge alone.
+- Replacement countries are not matched by region, so some country probes can be rejected from world knowledge alone. Granularity probes about stock quantities (e.g. population in a given month) are the least clear-cut.
 
 ## License
 
