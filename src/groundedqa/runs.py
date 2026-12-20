@@ -25,9 +25,12 @@ def sha256_bytes(data: bytes) -> str:
 
 def git_state(cwd: str | Path = ".") -> dict:
     def run(*args: str) -> str:
-        return subprocess.run(
-            ["git", *args], cwd=cwd, capture_output=True, text=True, check=False
-        ).stdout.strip()
+        try:
+            return subprocess.run(
+                ["git", *args], cwd=cwd, capture_output=True, text=True, check=False
+            ).stdout.strip()
+        except FileNotFoundError:  # no git program (e.g. a slim container image)
+            return ""
 
     commit = run("rev-parse", "HEAD") or None
     if commit is None and os.environ.get("GIT_COMMIT"):
