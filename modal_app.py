@@ -3,7 +3,7 @@
 Always run with the project's Modal profile; the app refuses any other:
 
     MODAL_PROFILE=parth-abhang uv run modal run modal_app.py --action upload
-    MODAL_PROFILE=parth-abhang uv run modal run --detach modal_app.py --action run \\
+    MODAL_PROFILE=parth-abhang uv run modal run --detach modal_app.py --action run --hours 1.5 \\
         --commands '[["scripts/evaluate.py", "--config", "configs/x.yaml"]]'
 
 - `upload` (runs on this machine, no Modal compute): copies the locally prepared examples file and
@@ -11,6 +11,9 @@ Always run with the project's Modal profile; the app refuses any other:
   Modal is used only for GPU work.
 - `run` (function `t4_job`, one T4): runs the given project scripts in order. Runs,
   checkpoints and the model cache live in the Volume, committed every 2 minutes and at the end.
+  `--hours` is the expected run time: the launch is refused if the workspace's spend this month
+  plus this job would pass the cap (scripts/modal_budget.py). Start `modal_budget.py watch`
+  alongside it to stop the app if spend reaches the cap while it runs.
 
 The container gets exactly the locked dependencies (uv.lock, `train` extra) and only the committed
 src/, scripts/, configs/ and data/ directories; uncommitted changes stop the launch. Fetch outputs
@@ -23,6 +26,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import threading
 from pathlib import Path
 
@@ -137,7 +141,7 @@ def upload_data(images: bool = True) -> None:
 
 
 @app.local_entrypoint()
-def main(action: str, commands: str = "") -> None:
+def main(action: str, commands: str = "", hours: float = 0.0) -> None:
     if action in ("upload", "upload-examples"):
         upload_data(images=action == "upload")
         return
@@ -146,6 +150,12 @@ def main(action: str, commands: str = "") -> None:
         if not commands:
             raise SystemExit("--commands is required for run")
         json.loads(commands)  # fail fast on malformed JSON
+        if hours <= 0:
+            raise SystemExit("--hours (expected run time) is required for run")
+        budget_script = str(HERE / "scripts/modal_budget.py")
+        budget = subprocess.run([sys.executable, budget_script, "check", "--job-hours", str(hours)])
+        if budget.returncode != 0:
+            raise SystemExit("launch refused by the budget check")
         t4_job.remote(commands, commit)
     else:
         raise SystemExit(f"unknown action {action!r}; use upload, upload-examples or run")
