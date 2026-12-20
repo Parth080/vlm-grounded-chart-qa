@@ -153,3 +153,18 @@ def test_near_miss_and_year_end_probe():
     assert [(p.example_id, p.kind) for p in pairs] == [("m3", "answer_own")]
     assert pairs[0].chosen == target_text(near) and pairs[0].rejected == replies["m3"]
     assert skipped == {"granularity probe naming the end of a year": 1}
+
+
+def test_measure_word_questions_get_matched_pairs():
+    from groundedqa.dpo import has_measure_word
+
+    assert has_measure_word("What was Chrysler's net income in 2012?")
+    assert not has_measure_word("How many incomes were reported?")
+    q = ex("r1", "What was the company's revenue in 2019?")
+    reply = '{"answer": "1", "abstain": false, "evidence": []}'
+    pairs, _ = build_pairs(
+        [q], {"r1": q}, {"r1": reply}, {"r1": score(answered=True, correct=True)}, {}, seed=1
+    )
+    assert [(p.kind, p.chosen, p.rejected) for p in pairs] == [
+        ("answer_not_refuse", reply, ABSTAIN_REPLY)
+    ]

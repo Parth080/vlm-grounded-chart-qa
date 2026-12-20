@@ -27,7 +27,9 @@ pairs:
   file: data/dpo/pairs.jsonl
   seed: 13
   # probe_tempting pairs per probe type, on top of every mistake the model made
-  max_tempting: {absent_year: 120, absent_granularity: 120, absent_metric: 150, absent_country: 80}
+  # metric capped lower: sft-v2 already declines every metric test probe, and real questions with
+  # a measure word get only about 80 answer_not_refuse pairs, so the two sides stay balanced
+  max_tempting: {absent_year: 120, absent_granularity: 120, absent_metric: 70, absent_country: 80}
 
 data:
   examples: ${DATA_DIR}/data/chartqa/examples.jsonl

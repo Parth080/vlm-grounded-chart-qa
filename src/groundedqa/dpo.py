@@ -7,11 +7,12 @@ Pair kinds (chosen > rejected):
   answer to the probe's answerable twin, with its evidence; the value a model is tempted to give.
 - `answer_own`: an evidence-labeled question the SFT model got wrong or declined. Chosen: the
   labeled answer and evidence. Rejected: its own reply.
-- `answer_not_refuse`: a real question whose wording looks like a probe (a month or quarter, a
-  year outside 2010-2022). Answered exactly right: chosen is its own reply. Declined
-  falsely: chosen is the labeled answer. Rejected is an abstention. (Answered wrongly or only
-  approximately, with an evidence label: an `answer_own` pair.) These keep the model from
-  abstaining on wording alone (see the shortcut check).
+- `answer_not_refuse`: a real question whose wording looks like a probe: a month or quarter, a
+  year outside 2010-2022, or a word from the measure-probe families such as "net income" (the
+  sft-v2 test run declined 12 real questions with such a word). Answered exactly right: chosen
+  is its own reply. Declined: chosen is the labeled answer. Rejected is an abstention. Answered
+  wrongly or only approximately, with an evidence label: an `answer_own` pair. These pairs keep
+  the model from abstaining on wording alone (see the shortcut check).
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ from pathlib import Path
 from PIL import Image
 
 from groundedqa.answers import normalize_text, parse_number
+from groundedqa.data.probes import METRIC_FAMILIES
 from groundedqa.parse import parse_output
 from groundedqa.prompting import IGNORE_INDEX, PROMPT_VERSION, encode, target_text
 from groundedqa.schema import Example
@@ -46,6 +48,16 @@ YEAR = re.compile(r"\b(1[89]\d\d|20\d\d)\b")
 # Granularity probes that name the end of a year ("by the end of December 2021") can mean the
 # same as the yearly value the chart shows, so they are not used as pairs.
 YEAR_END = re.compile(r"end of dec(ember)?\b|\bdec(ember)? 31|\b31(st)? (of )?dec(ember)?\b", re.I)
+
+
+_MEASURES = sorted({w for family in METRIC_FAMILIES for w in family}, key=len, reverse=True)
+MEASURE_WORD = re.compile(r"\b(" + "|".join(map(re.escape, _MEASURES)) + r")\b", re.IGNORECASE)
+
+
+def has_measure_word(question: str) -> bool:
+    """A word from the measure-probe families, which models trained on measure probes can learn
+    to decline on sight."""
+    return bool(MEASURE_WORD.search(question))
 
 
 def exact_answer(reply: str, answers: Sequence[str]) -> bool:
@@ -151,7 +163,7 @@ def build_pairs(
                     continue
                 pair = Pair(ex.example_id, "probe_tempting", ABSTAIN_REPLY, target_text(parent))
                 tempting.setdefault(ex.probe_category, []).append(pair)
-        elif looks_like_probe(ex.question):
+        elif looks_like_probe(ex.question) or has_measure_word(ex.question):
             if s["answered"] and exact_answer(reply, ex.answers):
                 pairs.append(Pair(ex.example_id, "answer_not_refuse", reply, ABSTAIN_REPLY))
             elif s["abstained"]:  # a false refusal: the labeled answer beats the abstention
