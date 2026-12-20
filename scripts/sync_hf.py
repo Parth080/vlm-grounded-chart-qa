@@ -8,6 +8,7 @@ Uploads:
     reviews/         manual review records (from data/reviews/)
     runs/<run_id>/   every run in artifacts/runs with a status in hf/run_notes.yaml
     runs/INDEX.md    run status table
+    adapters/<stage>/ adapters from runs whose status is `result`
 
 Remote files under data/, reviews/ and runs/ that no longer exist locally are removed. A run
 without a status note stops the sync, so nothing is uploaded unlabeled. Files are checked for
@@ -45,9 +46,17 @@ def build(runs_dir: Path, notes_path: Path) -> list[str]:
     if missing:
         raise SystemExit(f"runs without a status in {notes_path}: {missing}")
     rows = ["| Run | Stage | Status | Commit | Note |", "|---|---|---|---|---|"]
+    adapters: list[tuple[str, str]] = []
     for run_id in runs:
-        shutil.copytree(runs_dir / run_id, STAGING / "runs" / run_id)
+        shutil.copytree(
+            runs_dir / run_id, STAGING / "runs" / run_id, ignore=shutil.ignore_patterns("adapter")
+        )
         meta = json.loads((runs_dir / run_id / "run.json").read_text())
+        adapter = runs_dir / run_id / "adapter"
+        if adapter.is_dir() and notes[run_id]["status"] == "result":
+            # Released adapters live at adapters/<stage>/ (load with subfolder=...).
+            shutil.copytree(adapter, STAGING / "adapters" / meta["stage"])
+            adapters.append((meta["stage"], run_id))
         commit = (meta.get("git") or {}).get("commit") or ""
         dirty = " (uncommitted changes)" if (meta.get("git") or {}).get("dirty") else ""
         n = notes[run_id]
@@ -61,7 +70,7 @@ def build(runs_dir: Path, notes_path: Path) -> list[str]:
         "and are not results; **failed** runs stopped on an error that was then fixed; "
         "**result** runs back reported numbers.\n\n" + "\n".join(rows) + "\n"
     )
-    print(f"staged: {counts}, {len(runs)} runs")
+    print(f"staged: {counts}, {len(runs)} runs, adapters: {adapters}")
     return runs
 
 
@@ -97,7 +106,7 @@ def main() -> None:
         repo_type="model",
         folder_path=str(STAGING),
         commit_message="Sync data, reviews and runs",
-        delete_patterns=["data/**", "reviews/**", "runs/**"],
+        delete_patterns=["data/**", "reviews/**", "runs/**", "adapters/**"],
     )
     info = api.model_info(args.repo)
     n_files = len(info.siblings)
