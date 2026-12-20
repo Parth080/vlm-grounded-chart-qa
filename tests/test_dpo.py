@@ -86,6 +86,7 @@ def test_pair_kinds():
     by_id = {e.example_id: e for e in pool + [parent]}
     replies = {e.example_id: f"reply-{e.example_id}" for e in pool}
     replies["m2"] = ABSTAIN_REPLY
+    replies["m1"] = '{"answer": "1", "abstain": false, "evidence": []}'  # exactly right
     scores = {
         "a2-p": score(answered=True),
         "a1-p": score(abstained=True),
@@ -99,7 +100,8 @@ def test_pair_kinds():
     assert got["a2-p"].kind == "probe_own" and got["a2-p"].rejected == "reply-a2-p"
     assert got["a2-p"].chosen == ABSTAIN_REPLY
     assert got["a1-p"].kind == "probe_tempting" and got["a1-p"].rejected == target_text(parent)
-    assert got["m1"].kind == "answer_not_refuse" and got["m1"].rejected == ABSTAIN_REPLY
+    assert got["m1"].kind == "answer_not_refuse" and got["m1"].chosen == replies["m1"]
+    assert got["m1"].rejected == ABSTAIN_REPLY
     assert got["m2"].kind == "answer_not_refuse" and got["m2"].chosen == target_text(like_refused)
     assert got["a3"].kind == "answer_own" and got["a3"].chosen == target_text(labeled_wrong)
     assert "a4" not in got and skipped == {"labeled question already right": 1}
@@ -124,3 +126,30 @@ def test_dpo_loss_prefers_chosen_and_nll_term():
     assert better.item() < even.item()
     with_nll = dpo_loss(torch.tensor([-4.0, -8.0]), ref, 0.1, torch.tensor([4.0, 4.0]), 1.0)[0]
     assert with_nll.item() == pytest.approx(better.item() + 1.0)  # mean NLL per chosen token
+
+
+def test_exact_answer_is_stricter_than_relaxed():
+    from groundedqa.dpo import exact_answer
+
+    reply = '{"answer": "%s", "abstain": false, "evidence": []}'
+    assert exact_answer(reply % "1,890", ["1890"])
+    assert exact_answer(reply % "45%", ["45"])
+    assert exact_answer(reply % "Venezuela", ["venezuela"])
+    assert not exact_answer(reply % "1836", ["1890"])  # within 5%: relaxed-correct, not exact
+    assert not exact_answer(ABSTAIN_REPLY, ["1890"])
+
+
+def test_near_miss_and_year_end_probe():
+    near = ex("m3", "Value in May 2021?")  # evidence-labeled
+    year_end = ex("a5-p", "What was it by the end of December 2021?", probe="absent_granularity")
+    pool = [near, year_end]
+    by_id = {e.example_id: e for e in pool} | {"a5": ex("a5")}
+    replies = {
+        "m3": '{"answer": "0.98", "abstain": false, "evidence": []}',
+        "a5-p": '{"answer": "1", "abstain": false, "evidence": []}',
+    }
+    scores = {"m3": score(answered=True, correct=True), "a5-p": score(answered=True)}
+    pairs, skipped = build_pairs(pool, by_id, replies, scores, {}, seed=1)
+    assert [(p.example_id, p.kind) for p in pairs] == [("m3", "answer_own")]
+    assert pairs[0].chosen == target_text(near) and pairs[0].rejected == replies["m3"]
+    assert skipped == {"granularity probe naming the end of a year": 1}

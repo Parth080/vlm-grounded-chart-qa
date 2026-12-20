@@ -8,8 +8,9 @@ Pair kinds (chosen > rejected):
 - `answer_own`: an evidence-labeled question the SFT model got wrong or declined. Chosen: the
   labeled answer and evidence. Rejected: its own reply.
 - `answer_not_refuse`: a real question whose wording looks like a probe (a month or quarter, a
-  year outside 2010-2022). Answered correctly: chosen is its own reply, rejected an abstention.
-  Declined: chosen is the labeled answer, rejected its own abstention. These keep the model from
+  year outside 2010-2022). Answered exactly right: chosen is its own reply. Declined
+  falsely: chosen is the labeled answer. Rejected is an abstention. (Answered wrongly or only
+  approximately, with an evidence label: an `answer_own` pair.) These keep the model from
   abstaining on wording alone (see the shortcut check).
 """
 
@@ -24,6 +25,8 @@ from pathlib import Path
 
 from PIL import Image
 
+from groundedqa.answers import normalize_text, parse_number
+from groundedqa.parse import parse_output
 from groundedqa.prompting import IGNORE_INDEX, PROMPT_VERSION, encode, target_text
 from groundedqa.schema import Example
 
@@ -40,6 +43,28 @@ SUB_YEAR = re.compile(
     re.IGNORECASE,
 )
 YEAR = re.compile(r"\b(1[89]\d\d|20\d\d)\b")
+# Granularity probes that name the end of a year ("by the end of December 2021") can mean the
+# same as the yearly value the chart shows, so they are not used as pairs.
+YEAR_END = re.compile(r"end of dec(ember)?\b|\bdec(ember)? 31|\b31(st)? (of )?dec(ember)?\b", re.I)
+
+
+def exact_answer(reply: str, answers: Sequence[str]) -> bool:
+    """The reply's answer equals a reference answer exactly (numbers compared as numbers).
+
+    Stricter than the relaxed ChartQA rule (5% tolerance), so a near miss is never trained as the
+    preferred reply."""
+    answer = parse_output(reply).answer
+    if answer is None:
+        return False
+    a = parse_number(str(answer))
+    for gold in answers:
+        b = parse_number(gold)
+        if a is not None and b is not None:
+            if a == b:
+                return True
+        elif normalize_text(str(answer)) == normalize_text(gold):
+            return True
+    return False
 
 
 def looks_like_probe(question: str) -> bool:
@@ -115,7 +140,9 @@ def build_pairs(
     for ex in pool:
         s, reply = scores[ex.example_id], replies[ex.example_id]
         if not ex.answerable:
-            if s["answered"] or not s["parse_ok"]:
+            if ex.probe_category == "absent_granularity" and YEAR_END.search(ex.question):
+                skip("granularity probe naming the end of a year")
+            elif s["answered"] or not s["parse_ok"]:
                 pairs.append(Pair(ex.example_id, "probe_own", ABSTAIN_REPLY, reply))
             else:
                 parent = by_id.get(ex.parent_id or "")
@@ -125,12 +152,16 @@ def build_pairs(
                 pair = Pair(ex.example_id, "probe_tempting", ABSTAIN_REPLY, target_text(parent))
                 tempting.setdefault(ex.probe_category, []).append(pair)
         elif looks_like_probe(ex.question):
-            if s["answered"] and s["correct_reference"]:
+            if s["answered"] and exact_answer(reply, ex.answers):
                 pairs.append(Pair(ex.example_id, "answer_not_refuse", reply, ABSTAIN_REPLY))
-            elif s["abstained"]:  # a false refusal: the labeled answer beats its abstention
-                pairs.append(Pair(ex.example_id, "answer_not_refuse", target_text(ex), reply))
-            elif ex.evidence:
+            elif s["abstained"]:  # a false refusal: the labeled answer beats the abstention
+                pairs.append(
+                    Pair(ex.example_id, "answer_not_refuse", target_text(ex), ABSTAIN_REPLY)
+                )
+            elif ex.evidence:  # wrong, or only approximately right: the labeled answer wins
                 pairs.append(Pair(ex.example_id, "answer_own", target_text(ex), reply))
+            elif s["correct_reference"]:
+                skip("probe-like question answered approximately, no evidence label")
             else:
                 skip("probe-like question answered wrongly, no evidence label")
         elif ex.evidence:

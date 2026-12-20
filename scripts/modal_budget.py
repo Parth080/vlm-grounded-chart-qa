@@ -25,6 +25,7 @@ import subprocess
 import sys
 import time
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 from groundedqa.localenv import load_dotenv, required
 
@@ -54,8 +55,9 @@ def _modal(*args: str) -> str:
     return out.stdout
 
 
-def reported() -> tuple[float, datetime]:
-    """Workspace metered cost this month, and the end of the last hour the report covers."""
+def reported() -> tuple[float, float, datetime]:
+    """Workspace metered cost this month from the summed billing report and from the billing
+    summary, and the end of the last hour the report covers."""
     # Hourly reports span at most 7 days: days before that come from the daily report.
     now = datetime.now(UTC)
     month = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
@@ -72,14 +74,11 @@ def reported() -> tuple[float, datetime]:
         if datetime.fromisoformat(r["interval_start"]).replace(tzinfo=UTC) < hourly_from
     ]
     total = sum(float(r["cost"]) for r in hourly + daily)
-    # The monthly summary is what credits are charged against and is sometimes ahead of the
-    # report; take the larger of the two.
-    summary = json.loads(_modal("billing", "summary", "--json"))
-    total = max(total, float(summary["metered_cost"]))
+    summary = float(json.loads(_modal("billing", "summary", "--json"))["metered_cost"])
     if not hourly:
-        return total, hourly_from
+        return total, summary, hourly_from
     last = max(datetime.fromisoformat(r["interval_start"]) for r in hourly)
-    return total, last.replace(tzinfo=UTC) + timedelta(hours=1)
+    return total, summary, last.replace(tzinfo=UTC) + timedelta(hours=1)
 
 
 def our_containers() -> list[dict]:
@@ -88,7 +87,10 @@ def our_containers() -> list[dict]:
 
 
 def projected() -> dict:
-    cost, covered_until = reported()
+    """Spend so far. The billing summary (what credits are charged against) is usually ahead of
+    the hourly report but may lag too, so spend is the larger of the summary and the report plus
+    our own running time since the report's last hour; adding the two would count twice."""
+    report_total, summary, covered_until = reported()
     now = datetime.now(UTC)
     unreported = 0.0
     for c in our_containers():
@@ -96,13 +98,37 @@ def projected() -> dict:
         hours = (now - max(start, covered_until)).total_seconds() / 3600
         unreported += max(hours, 0) * JOB_USD_PER_HOUR
     return {
-        "reported_usd": round(cost, 2),
+        "summary_usd": round(summary, 2),
+        "report_usd": round(report_total, 2),
         "reported_until_utc": covered_until.isoformat(timespec="minutes"),
         "ours_unreported_usd": round(unreported, 2),
-        "projected_usd": round(cost + unreported, 2),
+        "projected_usd": round(max(summary, report_total + unreported), 2),
         "cap_usd": cap_usd(),
         "margin_usd": MARGIN_USD,
     }
+
+
+# Launches that passed the check, with their expected hours: jobs launched close together are
+# checked against their combined cost, not one at a time.
+LEDGER = Path(__file__).resolve().parents[1] / "artifacts/modal_reservations.jsonl"
+
+
+def reserved_usd(now: datetime) -> float:
+    """Expected cost still to come from earlier launches (counted until their planned end)."""
+    if not LEDGER.is_file():
+        return 0.0
+    total = 0.0
+    for line in LEDGER.read_text().splitlines():
+        r = json.loads(line)
+        end = datetime.fromisoformat(r["at"]) + timedelta(hours=r["hours"])
+        total += max((end - now).total_seconds() / 3600, 0) * JOB_USD_PER_HOUR
+    return total
+
+
+def reserve(now: datetime, hours: float) -> None:
+    LEDGER.parent.mkdir(parents=True, exist_ok=True)
+    with LEDGER.open("a") as f:
+        f.write(json.dumps({"at": now.isoformat(), "hours": hours}) + "\n")
 
 
 def stop_our_apps() -> None:
@@ -129,9 +155,11 @@ def main() -> None:
         print(json.dumps(projected(), indent=2))
     elif args.cmd == "check":
         p = projected()
-        job = args.job_hours * JOB_USD_PER_HOUR
-        after = p["projected_usd"] + job
-        print(json.dumps({**p, "job_usd": round(job, 2), "after_job_usd": round(after, 2)}))
+        now = datetime.now(UTC)
+        job, pending = args.job_hours * JOB_USD_PER_HOUR, reserved_usd(now)
+        after = p["projected_usd"] + pending + job
+        extra = {"pending_launches_usd": round(pending, 2), "job_usd": round(job, 2)}
+        print(json.dumps({**p, **extra, "after_job_usd": round(after, 2)}))
         if after > cap - MARGIN_USD:
             print(
                 f"BUDGET: launch refused: ${after:.2f} projected after this job, "
@@ -139,6 +167,7 @@ def main() -> None:
                 file=sys.stderr,
             )
             sys.exit(1)
+        reserve(now, args.job_hours)
     else:  # watch: until none of our containers are left
         while True:
             p = projected()

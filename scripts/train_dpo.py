@@ -3,8 +3,9 @@
     uv run python scripts/train_dpo.py --config configs/dpo_v1.yaml
 
 The reference model is the starting SFT adapter. Its log-probabilities for every chosen and
-rejected reply are computed once before training (no second model in memory) and cached in the
-output directory, tied to the config and pairs digests. Checkpoints get a COMPLETE.json marker;
+rejected reply are computed once before training (no second model in memory) and cached next to
+the output directory, keyed by the model, adapter, prompt, image settings and pairs, so a trial
+run and the full run share them. Checkpoints get a COMPLETE.json marker;
 on restart the newest valid one is resumed.
 
 Writes to artifacts/runs/<run_id>/: run.json, batch_check.json, train_log.jsonl, adapter/.
@@ -132,8 +133,20 @@ def main() -> None:
 
         output_dir = Path(t["output_dir"])
         output_dir.mkdir(parents=True, exist_ok=True)
-        key = {"config_sha256": config_sha, "data_sha256": data_sha}
-        ref = reference_logps(model, collator, pairs, output_dir / "reference_logps.json", key)
+        # The reference log-probs depend only on the starting model, the pairs and how they are
+        # encoded, not on training settings: a short trial run's cache serves the full run.
+        key = {
+            "model": m,
+            "prompt": cfg["prompt"],
+            "image": img,
+            "max_length": t["max_length"],
+            "data_sha256": data_sha,
+        }
+        key_sha = sha256_bytes(json.dumps(key, sort_keys=True).encode())[:16]
+        cache = output_dir.parent / "dpo-reference-cache" / f"{key_sha}.json"
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        ref = reference_logps(model, collator, pairs, cache, key)
+        run.data["reference_cache"] = str(cache)
 
         resume = latest_local(output_dir)
         if resume is not None:
