@@ -33,10 +33,12 @@ file (`m` = machine-generated), row 42 in file order.
 
 | File | Rows | Contents |
 |---|---|---|
-| `probes.jsonl` | {n_probes:,} | Unanswerable questions made by swapping the year or country in an answerable lookup question for one absent from the chart. `parent_id` is the answerable original. |
+| `probes.jsonl` | {n_probes:,} | Unanswerable questions made by changing one thing an answerable lookup question asks for (year, country, time granularity, measure or currency) to something absent from the chart. `parent_id` is the answerable original. |
 | `evidence_labels.jsonl` | {n_evidence:,} | The single table cell (series, category, value) a lookup question's answer is read from. |
 | `splits.csv` | {n_split_rows:,} | Every question and probe: split, chart ID, publisher, whether it has an evidence label, and a leakage exclusion reason if any. |
 | `audit.json` | | Leakage audit details and all counts. |
+| `dpo/pool_ids.txt`, `dpo/pool.json` | 1,750 | DPO pool: training questions the SFT adapter was not trained on. |
+| `dpo/pairs.jsonl`, `dpo/pairs_summary.json` | see summary | DPO preference pairs (chosen and rejected reply) built from the SFT adapter's replies to the pool; pair kinds are described in the code (`groundedqa.dpo`). |
 
 ## Counts
 
@@ -50,13 +52,13 @@ Evidence labels by split: {evidence_counts}.
 
 - **Leakage:** the official ChartQA splits contain the same chart in more than one split under different file names. Checks on image bytes, data tables, and title plus table values found 23 such charts. Copies in train/val are excluded (`exclude_reason`), and the official test split is unchanged.
 - **Evidence labels** (`single_cell_lookup/v1`): only for Statista, Our World in Data and OECD charts, whose tables are the original data. Pew tables were extracted by machine and contain errors, so Pew charts are not labeled. A question is labeled when its numeric answer equals exactly one table cell, the question names that cell's row, and, for multi-series charts, it also names the series.
-- **Probes** (`probes/v2`): built only from evidence-labeled questions on charts kept after exclusions, by changing one thing the question asks for: the year (to one at least 3 years outside the chart), the country, the time granularity (a month, quarter or half of a year on a yearly chart), or the measure (to a sibling such as net income for revenue). The replacement never appears in the chart's table, title, axis labels or legend. Measure probes exist only in validation and test, to test generalization, and every one was reviewed by hand (`reviews/metric_probes_review.jsonl`).
+- **Probes** (`probes/v3`): built only from evidence-labeled questions on charts kept after exclusions, by changing one thing the question asks for: the year (to one at least 3 years outside the chart), the country, the time granularity (a month, quarter or half of a year on a yearly chart), the measure (to a sibling such as net income for revenue), or the currency (to one the chart does not use). The replacement never appears in the chart's table, title, axis labels or legend. Currency probes exist only in validation and test and are never trained on, to test generalization. Every validation and test measure and currency probe was reviewed by hand (`reviews/`).
 
 ## Quality checks and known limitations
 
 - A fixed sample of 6 test evidence labels was checked against the chart images: 6/6 correct (`../reviews/evidence_labels_test_sample6.jsonl`).
 - A fixed sample of 40 test probes was checked against each chart's labels and year range, 4 of them also against the image: 40/40 valid (`../reviews/probes_test_sample40_first_pass.jsonl`). An independent human review is **pending**.
-- Replacement countries are not matched by region, so some country probes can be rejected from world knowledge alone. Granularity probes about stock quantities (e.g. population in a given month) are the least clear-cut.
+- Replacement countries are not matched by region, so some country probes can be rejected from world knowledge alone. Granularity probes about stock quantities (e.g. population in a given month) are the least clear-cut, and a few that name the end of a year ("by the end of December 2021") can mean the yearly value the chart shows.
 
 ## License
 

@@ -5,6 +5,7 @@
 Uploads:
     README.md        repo card (from hf/README.md)
     data/            probes, evidence labels, split manifest, audit, data card
+    data/dpo/        DPO pool, preference pairs and their summaries (from data/dpo/)
     reviews/         manual review records (from data/reviews/)
     runs/<run_id>/   every run in artifacts/runs with a status in hf/run_notes.yaml
     runs/INDEX.md    run status table
@@ -39,6 +40,8 @@ def build(runs_dir: Path, notes_path: Path) -> list[str]:
         Path("artifacts/data/chartqa/examples.jsonl"), Path("data/manifests"), STAGING / "data"
     )
     shutil.copytree("data/reviews", STAGING / "reviews")
+    if Path("data/dpo").is_dir():
+        shutil.copytree("data/dpo", STAGING / "data" / "dpo")
 
     notes = yaml.safe_load(notes_path.read_text()) or {}
     runs = sorted(p.name for p in runs_dir.iterdir() if (p / "run.json").is_file())
