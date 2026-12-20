@@ -144,6 +144,10 @@ def main() -> None:
         run.data["resumed_from"] = str(resume) if resume else None
 
         beta, nll_weight = t["beta"], t.get("nll_weight", 0.0)
+        # Resuming from the final checkpoint makes the Trainer run one extra step (seen in the
+        # local smoke test). With a schedule that ends at zero that step cannot change the weights.
+        if t["scheduler"] not in ("cosine", "linear"):
+            raise SystemExit("use a learning-rate schedule that decays to zero (cosine or linear)")
         log_path = run.dir / "train_log.jsonl"
 
         class DPOTrainer(Trainer):
