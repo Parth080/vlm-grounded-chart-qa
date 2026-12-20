@@ -1,0 +1,31 @@
+# Local smoke test of the DPO path on a Mac, step 1: the sft-v2 adapter's replies to 12 pool
+# questions (MPS, small images for speed). Not a result.
+stage: smoke-dpo-local-gen
+
+prompt: prompt/v3
+
+model:
+  id: Qwen/Qwen3-VL-2B-Instruct
+  revision: 89644892e4d85e24eaac8bacfd4f463576704203
+  dtype: float32
+  device: mps
+  cache_dir: artifacts/hf_cache
+  adapter: artifacts/runs/sft-v2-20261220T174348Z/adapter
+
+data:
+  examples: artifacts/data/chartqa/examples.jsonl
+  manifest: data/manifests/chartqa_splits.csv
+  images_root: artifacts/raw/chartqa/ChartQA Dataset
+  split: train
+  per_slice: null
+  ids_file: data/dpo/smoke_ids.txt # 2 of each pool kind
+
+generation:
+  max_new_tokens: 160
+  batch_size: 4
+
+image:
+  max_tokens: 256
+
+checks:
+  blank_image: 0

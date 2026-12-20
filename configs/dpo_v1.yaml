@@ -1,0 +1,55 @@
+# DPO v1: preference tuning of the sft-v2 adapter on its own replies to unseen training questions.
+# absent_currency stays held out (val and test only), as in SFT.
+stage: dpo-v1
+
+prompt: prompt/v3 # the prompt sft-v2 was trained with
+
+model:
+  id: Qwen/Qwen3-VL-2B-Instruct
+  revision: 89644892e4d85e24eaac8bacfd4f463576704203
+  dtype: float16
+  device: cuda:0
+  adapter: ${DATA_DIR}/artifacts/checkpoints/sft-v2/final_adapter # starting point and reference
+
+pool:
+  examples: artifacts/data/chartqa/examples.jsonl
+  manifest: data/manifests/chartqa_splits.csv
+  sft_train_ids: artifacts/runs/sft-v2-20261220T174348Z/train_ids.txt
+  ids_file: data/dpo/pool_ids.txt
+  seed: 13
+  # 1,750 questions: probes of the four trained types, evidence-labeled questions with ordinary
+  # wording, and real questions whose wording looks like a probe.
+  n_probes: {absent_year: 250, absent_granularity: 250, absent_metric: 250, absent_country: 150}
+  n_labeled: 400
+  n_probe_like: 450
+
+pairs:
+  file: data/dpo/pairs.jsonl
+  seed: 13
+  # probe_tempting pairs per probe type, on top of every mistake the model made
+  max_tempting: {absent_year: 120, absent_granularity: 120, absent_metric: 150, absent_country: 80}
+
+data:
+  examples: ${DATA_DIR}/data/chartqa/examples.jsonl
+  images_root: ${DATA_DIR}/raw/chartqa/ChartQA Dataset
+
+image:
+  max_tokens: null
+
+train:
+  seed: 13
+  quantize_4bit: true
+  fp16: true
+  optim: paged_adamw_8bit
+  beta: 0.1
+  nll_weight: 1.0 # RPO term: keeps the chosen reply likely (see groundedqa.dpo.dpo_loss)
+  max_length: 2048
+  per_device_pairs: 1
+  grad_accum: 16
+  learning_rate: 5.0e-5 # LoRA; full-model DPO typically uses ~10x less
+  scheduler: cosine
+  warmup_ratio: 0.1
+  epochs: 1
+  logging_steps: 5
+  save_steps: 20
+  output_dir: ${DATA_DIR}/artifacts/checkpoints/dpo-v1

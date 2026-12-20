@@ -84,10 +84,14 @@ def target_text(ex: Example) -> str:
     return json.dumps(reply, ensure_ascii=False)
 
 
-def messages(ex: Example, with_target: bool, prompt: str = PROMPT_VERSION) -> list[dict]:
+def messages(
+    ex: Example, with_target: bool, prompt: str = PROMPT_VERSION, reply: str | None = None
+) -> list[dict]:
+    """The chat for an example; with `with_target`, the reply is `reply` or the training target."""
     msgs = [user_message(ex.question, prompt)]
     if with_target:
-        msgs.append({"role": "assistant", "content": [{"type": "text", "text": target_text(ex)}]})
+        text = target_text(ex) if reply is None else reply
+        msgs.append({"role": "assistant", "content": [{"type": "text", "text": text}]})
     return msgs
 
 
@@ -136,6 +140,7 @@ def encode(
     img_kwargs: dict | None = None,
     prompt: str = PROMPT_VERSION,
     mask_unlabeled_evidence: bool = False,
+    reply: str | None = None,
 ) -> Encoded:
     """Tokenize prompt + target; labels are IGNORE_INDEX everywhere except the reply.
 
@@ -143,9 +148,12 @@ def encode(
     supervise its (empty) evidence list: training on "evidence": [] for every unlabeled question
     taught a smoke-test adapter to never cite evidence. Labeled examples and abstentions (whose
     evidence must be empty) are supervised in full.
+
+    `reply` replaces the training target with any reply text (DPO's chosen and rejected replies);
+    it is supervised in full.
     """
     img_kwargs = img_kwargs or {}
-    full_text = processor.apply_chat_template(messages(ex, True, prompt), tokenize=False)
+    full_text = processor.apply_chat_template(messages(ex, True, prompt, reply), tokenize=False)
     prompt_text = processor.apply_chat_template(
         messages(ex, False, prompt), tokenize=False, add_generation_prompt=True
     )
@@ -173,7 +181,7 @@ def encode(
     labels[len(prompt_ids) : reply_end] = ids[len(prompt_ids) : reply_end]
     if reply_end <= len(prompt_ids) or labels[reply_end - 1] != end_id:
         raise ValueError(f"{ex.example_id}: reply is missing its end-of-turn token")
-    if mask_unlabeled_evidence and ex.answerable and not ex.evidence:
+    if reply is None and mask_unlabeled_evidence and ex.answerable and not ex.evidence:
         _mask_evidence(
             processor.tokenizer, ex, ids[len(prompt_ids) : reply_end - 1], labels, len(prompt_ids)
         )

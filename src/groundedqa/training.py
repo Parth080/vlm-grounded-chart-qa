@@ -127,14 +127,10 @@ class Collator:
         }
 
 
-def build_model(model_cfg: dict, lora_cfg: dict, quantize: bool, device: str):
-    """Load the base model (4-bit NF4 when `quantize`) and attach LoRA adapters.
-
-    Returns (model, processor, info) where info lists the resolved target modules, trainable
-    and total parameter counts, and which parts stay frozen.
-    """
+def _load_base(model_cfg: dict, quantize: bool, device: str):
+    """The base model prepared for LoRA training (4-bit NF4 when `quantize`), and its processor."""
     import torch
-    from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
+    from peft import prepare_model_for_kbit_training
     from transformers import AutoModelForImageTextToText, AutoProcessor, BitsAndBytesConfig
 
     dtype = {"float16": torch.float16, "bfloat16": torch.bfloat16, "float32": torch.float32}[
@@ -168,7 +164,18 @@ def build_model(model_cfg: dict, lora_cfg: dict, quantize: bool, device: str):
     else:
         model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
         model.enable_input_require_grads()
+    return model, processor
 
+
+def build_model(model_cfg: dict, lora_cfg: dict, quantize: bool, device: str):
+    """Load the base model (4-bit NF4 when `quantize`) and attach new LoRA adapters.
+
+    Returns (model, processor, info) where info lists the resolved target modules, trainable
+    and total parameter counts, and which parts stay frozen.
+    """
+    from peft import LoraConfig, get_peft_model
+
+    model, processor = _load_base(model_cfg, quantize, device)
     peft_config = LoraConfig(
         r=lora_cfg["r"],
         lora_alpha=lora_cfg["alpha"],
@@ -177,7 +184,22 @@ def build_model(model_cfg: dict, lora_cfg: dict, quantize: bool, device: str):
         task_type="CAUSAL_LM",
     )
     model = get_peft_model(model, peft_config)
+    return model, processor, _model_info(model, quantize)
 
+
+def load_adapter_for_training(model_cfg: dict, adapter: str | Path, quantize: bool, device: str):
+    """Load the base model and an existing LoRA adapter, with the adapter trainable (DPO and
+    GRPO continue from the SFT adapter). Returns (model, processor, info)."""
+    from peft import PeftModel
+
+    model, processor = _load_base(model_cfg, quantize, device)
+    model = PeftModel.from_pretrained(model, str(adapter), is_trainable=True)
+    info = _model_info(model, quantize)
+    info["initial_adapter"] = str(adapter)
+    return model, processor, info
+
+
+def _model_info(model, quantize: bool) -> dict:
     trainable = sum(p.numel() for p in model.parameters() if p.requires_grad)
     total = sum(p.numel() for p in model.parameters())
     targets = sorted(
@@ -188,7 +210,7 @@ def build_model(model_cfg: dict, lora_cfg: dict, quantize: bool, device: str):
     vision_trainable = sum(
         p.numel() for n, p in model.named_parameters() if p.requires_grad and ".visual." in n
     )
-    info = {
+    return {
         "quantized_4bit": quantize,
         "target_module_count": len(targets),
         "target_modules_first_last": [targets[0], targets[-1]] if targets else [],
@@ -199,7 +221,6 @@ def build_model(model_cfg: dict, lora_cfg: dict, quantize: bool, device: str):
         "vision_trainable_params": vision_trainable,
         "frozen": ["vision encoder", "vision-to-language merger", "embeddings", "lm_head"],
     }
-    return model, processor, info
 
 
 def checkpoint_marker(step: int, config_sha256: str, data_sha256: str) -> dict:

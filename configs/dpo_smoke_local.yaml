@@ -1,0 +1,56 @@
+# Local smoke test of the DPO path on a Mac, steps 2-3: pairs from the smoke replies, then two
+# optimizer steps (MPS, no 4-bit). Checks pairs, batching, reference log-probs, loss, resume.
+stage: smoke-dpo-local
+
+prompt: prompt/v3 # the prompt sft-v2 was trained with
+
+model:
+  id: Qwen/Qwen3-VL-2B-Instruct
+  revision: 89644892e4d85e24eaac8bacfd4f463576704203
+  dtype: float32
+  device: mps
+  cache_dir: artifacts/hf_cache
+  adapter: artifacts/runs/sft-v2-20261220T174348Z/adapter
+
+pool:
+  examples: artifacts/data/chartqa/examples.jsonl
+  manifest: data/manifests/chartqa_splits.csv
+  sft_train_ids: artifacts/runs/sft-v2-20261220T174348Z/train_ids.txt
+  ids_file: data/dpo/smoke_ids.txt # 2 of each pool kind
+  seed: 13
+  # 1,750 questions: probes of the four trained types, evidence-labeled questions with ordinary
+  # wording, and real questions whose wording looks like a probe.
+  n_probes: {absent_year: 250, absent_granularity: 250, absent_metric: 250, absent_country: 150}
+  n_labeled: 400
+  n_probe_like: 450
+
+pairs:
+  file: artifacts/smoke/dpo_pairs.jsonl
+  seed: 13
+  # probe_tempting pairs per probe type, on top of every mistake the model made
+  max_tempting: {absent_year: 120, absent_granularity: 120, absent_metric: 150, absent_country: 80}
+
+data:
+  examples: artifacts/data/chartqa/examples.jsonl
+  images_root: artifacts/raw/chartqa/ChartQA Dataset
+
+image:
+  max_tokens: 256
+
+train:
+  seed: 13
+  quantize_4bit: false
+  fp16: false
+  optim: adamw_torch
+  beta: 0.1
+  nll_weight: 1.0 # RPO term: keeps the chosen reply likely (see groundedqa.dpo.dpo_loss)
+  max_length: 2048
+  per_device_pairs: 1
+  grad_accum: 2
+  learning_rate: 5.0e-5 # LoRA; full-model DPO typically uses ~10x less
+  scheduler: cosine
+  warmup_ratio: 0.1
+  max_steps: 2
+  logging_steps: 1
+  save_steps: 1
+  output_dir: artifacts/checkpoints/smoke-dpo-local

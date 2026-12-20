@@ -56,6 +56,11 @@ def main() -> None:
         examples = select(load_split(d["examples"], d["manifest"], d["split"]), d.get("per_slice"))
         if d.get("probe_categories"):  # evaluate only these probe types
             examples = [e for e in examples if e.probe_category in d["probe_categories"]]
+        if d.get("ids_file"):  # evaluate only the listed examples (e.g. the DPO pool)
+            ids = set(Path(d["ids_file"]).read_text().split())
+            examples = [e for e in examples if e.example_id in ids]
+            if len(examples) != len(ids):
+                raise SystemExit(f"{len(ids) - len(examples)} listed ids not found in the split")
         examples = examples[shard::num_shards]
         root = Path(d["images_root"])
         run.data["device"] = device_info(m["device"])
