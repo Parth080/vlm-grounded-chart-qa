@@ -9,8 +9,8 @@ Always run with the project's Modal profile; the app refuses any other:
 - `upload` (runs on this machine, no Modal compute): copies the locally prepared examples file and
   the chart images into the Volume. Data is prepared on the laptop with scripts/prepare_chartqa.py;
   Modal is used only for GPU work.
-- `run` (one T4): runs the given project scripts in order. Runs, checkpoints and the model cache
-  live in the Volume and are committed every few minutes and at the end.
+- `run` (function `t4_job`, one T4): runs the given project scripts in order. Runs,
+  checkpoints and the model cache live in the Volume, committed every 2 minutes and at the end.
 
 The container gets exactly the locked dependencies (uv.lock, `train` extra) and only the committed
 src/, scripts/, configs/ and data/ directories; uncommitted changes stop the launch. Fetch outputs
@@ -98,7 +98,7 @@ def _sh(*args: str) -> None:
 @app.function(
     image=image, volumes={VOL: volume}, gpu=GPU, cpu=2.0, memory=16384, timeout=GPU_TIMEOUT
 )
-def run(commands_json: str, commit: str) -> None:
+def t4_job(commands_json: str, commit: str) -> None:
     """One T4: run project scripts in order; the Volume is committed every 2 minutes and at exit."""
     _setup(commit)
     if not (Path(VOL) / "data/chartqa/examples.jsonl").is_file():
@@ -146,6 +146,6 @@ def main(action: str, commands: str = "") -> None:
         if not commands:
             raise SystemExit("--commands is required for run")
         json.loads(commands)  # fail fast on malformed JSON
-        run.remote(commands, commit)
+        t4_job.remote(commands, commit)
     else:
         raise SystemExit(f"unknown action {action!r}; use upload, upload-examples or run")
