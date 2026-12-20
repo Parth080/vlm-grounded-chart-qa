@@ -2,12 +2,13 @@
 
 Always run with the project's Modal profile; the app refuses any other:
 
-    MODAL_PROFILE=parth-abhang uv run modal run modal_app.py --action prepare
+    MODAL_PROFILE=parth-abhang uv run modal run modal_app.py --action upload
     MODAL_PROFILE=parth-abhang uv run modal run --detach modal_app.py --action run \\
         --commands '[["scripts/evaluate.py", "--config", "configs/x.yaml"]]'
 
-- `prepare` (CPU only): downloads the pinned ChartQA zip into the Volume, checks its digest,
-  rebuilds the data, and checks the split manifest is byte-identical to the committed one.
+- `upload` (runs on this machine, no Modal compute): copies the locally prepared examples file and
+  the chart images into the Volume. Data is prepared on the laptop with scripts/prepare_chartqa.py;
+  Modal is used only for GPU work.
 - `run` (one T4): runs the given project scripts in order. Runs, checkpoints and the model cache
   live in the Volume and are committed every few minutes and at the end.
 
@@ -33,9 +34,6 @@ VOL = "/vol"
 REPO = "/root/repo"
 HERE = Path(__file__).resolve().parent
 
-CHARTQA_REPO = "ahmed-masry/ChartQA"
-CHARTQA_REVISION = "af8b6f5c08c95085271561c2a3f9d15f2b5a9031"
-CHARTQA_ZIP_SHA256 = "1bf310e5a51101681495c4a24f4f29d22c4f70b52df24e2e4feb0d79cae3c160"
 
 GPU = "T4"  # the README's target GPU and Modal's cheapest; reported numbers come from it
 GPU_TIMEOUT = 4 * 3600  # hard cap per job (seconds)
@@ -94,64 +92,13 @@ def _sh(*args: str) -> None:
     subprocess.run(args, check=True, cwd=REPO)
 
 
-def _sha256(path: Path) -> str:
-    import hashlib
-
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        while chunk := f.read(1 << 20):
-            h.update(chunk)
-    return h.hexdigest()
-
-
-@app.function(image=image, volumes={VOL: volume}, cpu=4.0, memory=8192, timeout=3600)
-def prepare(commit: str) -> None:
-    """CPU only: fetch ChartQA into the Volume, rebuild the data, verify the split manifest."""
-    _setup(commit)
-    from huggingface_hub import hf_hub_download
-
-    raw = Path(VOL) / "raw" / "chartqa"
-    raw.mkdir(parents=True, exist_ok=True)
-    zip_path = Path(
-        hf_hub_download(
-            CHARTQA_REPO,
-            "ChartQA Dataset.zip",
-            repo_type="dataset",
-            revision=CHARTQA_REVISION,
-            local_dir=raw,
-        )
-    )
-    digest = _sha256(zip_path)
-    if digest != CHARTQA_ZIP_SHA256:
-        raise SystemExit(f"ChartQA zip digest mismatch: {digest}")
-    if not (raw / "ChartQA Dataset").is_dir():
-        _sh("unzip", "-q", "-o", str(zip_path), "-d", str(raw))
-    rebuilt = Path("/tmp/manifests")
-    _sh(
-        shutil.which("python") or "python",
-        "scripts/prepare_chartqa.py",
-        "--root",
-        str(raw / "ChartQA Dataset"),
-        "--out",
-        f"{VOL}/data/chartqa",
-        "--manifests",
-        str(rebuilt),
-    )
-    committed = Path(REPO) / "data/manifests/chartqa_splits.csv"
-    if (rebuilt / "chartqa_splits.csv").read_bytes() != committed.read_bytes():
-        raise SystemExit("rebuilt split manifest differs from the committed manifest")
-    print("split manifest reproduced byte-for-byte", flush=True)
-    volume.commit()
-
-
-# The GPU is attached at launch (`run.with_options(gpu=GPU)`), not in the decorator, so the CPU-only
-# `prepare` can run in a workspace that has no GPU access.
+# The GPU is attached at launch (`run.with_options(gpu=GPU)`).
 @app.function(image=image, volumes={VOL: volume}, cpu=2.0, memory=16384, timeout=GPU_TIMEOUT)
 def run(commands_json: str, commit: str) -> None:
     """One T4: run project scripts in order; the Volume is committed every 5 minutes and at exit."""
     _setup(commit)
     if not (Path(VOL) / "data/chartqa/examples.jsonl").is_file():
-        raise SystemExit("data missing in the Volume: run --action prepare first")
+        raise SystemExit("data missing in the Volume: run --action upload first")
     _sh("nvidia-smi", "--query-gpu=name,memory.total,driver_version", "--format=csv")
     stop = threading.Event()
 
@@ -168,15 +115,33 @@ def run(commands_json: str, commit: str) -> None:
         volume.commit()
 
 
+LOCAL_EXAMPLES = HERE / "artifacts/data/chartqa/examples.jsonl"
+LOCAL_IMAGES = HERE / "artifacts/raw/chartqa/ChartQA Dataset"
+
+
+def upload_data() -> None:
+    """Copy the laptop-prepared examples and the chart images (PNG only) into the Volume."""
+    if not LOCAL_EXAMPLES.is_file():
+        raise SystemExit("prepare the data locally first: scripts/prepare_chartqa.py")
+    with volume.batch_upload(force=True) as batch:
+        batch.put_file(str(LOCAL_EXAMPLES), "data/chartqa/examples.jsonl")
+        for split in ("train", "val", "test"):
+            src = LOCAL_IMAGES / split / "png"
+            batch.put_directory(str(src), f"raw/chartqa/ChartQA Dataset/{split}/png")
+            print(f"queued {split}: {sum(1 for _ in src.glob('*.png'))} images", flush=True)
+    print("upload complete", flush=True)
+
+
 @app.local_entrypoint()
 def main(action: str, commands: str = "") -> None:
+    if action == "upload":
+        upload_data()
+        return
     commit = _local_commit()
-    if action == "prepare":
-        prepare.remote(commit)
-    elif action == "run":
+    if action == "run":
         if not commands:
             raise SystemExit("--commands is required for run")
         json.loads(commands)  # fail fast on malformed JSON
         run.with_options(gpu=GPU).remote(commands, commit)
     else:
-        raise SystemExit(f"unknown action {action!r}; use prepare or run")
+        raise SystemExit(f"unknown action {action!r}; use upload or run")
