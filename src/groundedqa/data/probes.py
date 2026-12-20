@@ -1,4 +1,4 @@
-"""Counterfactual probes: questions about things a chart does not contain (`probes/v2`).
+"""Counterfactual probes: questions about things a chart does not contain (`probes/v3`).
 
 Each probe is made from an answerable single-value lookup question (its parent) by replacing
 the row it asks about with one that is absent from the chart, keeping every other word:
@@ -12,9 +12,14 @@ Added in v2 (v1 probes are unchanged, so earlier results on them stay valid):
 - absent_granularity: on a chart of yearly values, the year is replaced by a month, quarter or
   half of that year ("in 2019" -> "in March 2019"). The chart shows no sub-year values.
 - absent_metric: the measure the question asks for is replaced by a different measure of the
-  same family ("revenue" -> "net income", "exports" -> "imports"). Generated for validation and
-  test only, never for training, so it measures whether abstention generalizes to a kind of
-  missing information the model was not trained on.
+  same family ("revenue" -> "net income", "exports" -> "imports"). In v2 it was held out of
+  training; v3 also generates it for training.
+
+Added in v3:
+
+- absent_currency: the currency the question names is replaced by another currency the chart
+  does not show ("in U.S. dollars" -> "in euros"); without an exchange rate on the chart the
+  value cannot be read. Generated for validation and test only, as the held-out type.
 
 A replacement is used only if it appears nowhere in the chart's text: table header and cells,
 title, axis labels, legend and series names. Choices are deterministic per parent ID.
@@ -34,7 +39,7 @@ from pathlib import Path
 from groundedqa.answers import is_year
 from groundedqa.schema import Example
 
-VERSION = "probes/v2"
+VERSION = "probes/v3"
 MIN_YEAR_GAP = 3
 
 # Countries common in ChartQA charts. Used both to recognize a country category and as the pool
@@ -237,3 +242,48 @@ def _probe(parent: Example, question: str, kind: str, suffix: str) -> Example | 
         evidence=(),
         evidence_method=None,
     )
+
+
+# Currency phrases as they appear in questions, longest first, with replacements to offer.
+CURRENCIES = (
+    ("u.s. dollars", ("euros", "British pounds", "Japanese yen")),
+    ("us dollars", ("euros", "British pounds", "Japanese yen")),
+    ("canadian dollars", ("U.S. dollars", "euros")),
+    ("australian dollars", ("U.S. dollars", "euros")),
+    ("british pounds", ("euros", "U.S. dollars")),
+    ("swiss francs", ("euros", "U.S. dollars")),
+    ("japanese yen", ("U.S. dollars", "euros")),
+    ("indian rupees", ("U.S. dollars", "euros")),
+    ("dollars", ("euros", "British pounds", "Japanese yen")),
+    ("euros", ("U.S. dollars", "British pounds")),
+    ("yen", ("U.S. dollars", "euros")),
+    ("rupees", ("U.S. dollars", "euros")),
+)
+_CURRENCY_RE = re.compile(
+    r"\b(" + "|".join(re.escape(c) for c, _ in CURRENCIES).replace(r"\.", r"\.?") + r")\b", re.I
+)
+
+
+def make_currency_probe(parent: Example, words: str) -> Example | None:
+    """Ask for the value in a currency the chart does not show (no exchange rate is given)."""
+    if not parent.answerable or len(parent.evidence) != 1:
+        return None
+    matches = list(_CURRENCY_RE.finditer(parent.question))
+    if len(matches) != 1:
+        return None
+    m = matches[0]
+    found = m.group(1).lower()
+    key = next(
+        (c for c, _ in CURRENCIES if re.fullmatch(re.escape(c).replace(r"\.", r"\.?"), found)), None
+    )
+    if key is None:
+        return None
+    shown = "dollar" if "dollar" in key else key.split()[-1].rstrip("s")
+    if shown not in words:  # the chart must show the currency the question names
+        return None
+    options = [r for r in dict(CURRENCIES)[key] if _absent(r, words)]
+    if not options:
+        return None
+    new = options[_seed(parent.example_id + "/currency") % len(options)]
+    question = parent.question[: m.start()] + new + parent.question[m.end() :]
+    return _probe(parent, question, "absent_currency", "-pc")

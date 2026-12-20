@@ -45,16 +45,22 @@ def label_evidence(root: Path, examples) -> list:
     return out
 
 
-# absent_metric probes are not generated for training: they measure whether abstention
-# generalizes to a kind of missing information the model was not trained on.
-METRIC_PROBE_SPLITS = ("val", "test")
+# absent_currency probes are not generated for training: they measure whether abstention
+# generalizes to a kind of missing information the model was not trained on. Validation and
+# test probes of the hand-reviewed types are kept only with an accepting review decision.
+HELD_OUT_SPLITS = ("val", "test")
+REVIEWS = {
+    "absent_metric": Path("data/reviews/metric_probes_review.jsonl"),
+    "absent_currency": Path("data/reviews/currency_probes_review.jsonl"),
+}
 
 
 def make_probes(root: Path, parents) -> list:
     """Counterfactual probes for each evidence-labeled parent where a safe swap exists.
 
-    The probes/v1 types (year, country) are built exactly as before; probes/v2 adds granularity
-    probes (all splits) and metric probes (validation and test only).
+    The probes/v1 types (year, country) are built exactly as before. probes/v2 adds granularity
+    probes (all splits) and metric probes; probes/v3 adds metric probes for training and the
+    held-out currency probes (validation and test only).
     """
     charts: dict[str, tuple[str, list[str]]] = {}
     v1, v2 = [], []
@@ -67,35 +73,56 @@ def make_probes(root: Path, parents) -> list:
             ann = probes.load_annotation(chartqa.annotation_path(root, e.split, name))
             charts[e.source_id] = (probes.chart_words(header, rows, ann), [r[0] for r in rows if r])
         words, labels = charts[e.source_id]
-        made = [probes.make_probe(e, words), None, None]
+        made = [probes.make_probe(e, words), None, None, None]
         made[1] = probes.make_granularity_probe(e, words, labels)
-        if e.split in METRIC_PROBE_SPLITS:
-            made[2] = probes.make_metric_probe(e, words)
+        made[2] = probes.make_metric_probe(e, words)
+        if e.split in HELD_OUT_SPLITS:
+            made[3] = probes.make_currency_probe(e, words)
         v1 += [made[0]] if made[0] is not None else []
         v2 += [p for p in made[1:] if p is not None]
-    return v1 + apply_metric_review(v2)
+    return v1 + apply_reviews(v2)
 
 
-METRIC_REVIEW = Path("data/reviews/metric_probes_review.jsonl")
+def apply_reviews(made: list) -> list:
+    """Keep reviewed-type validation and test probes only with an accepting decision.
 
-
-def apply_metric_review(made: list) -> list:
-    """Keep only absent_metric probes a reviewer accepted; every one must have a decision."""
+    Every such probe must have a decision whose question matches, or the build stops. Training
+    probes of these types are generated automatically and are not reviewed.
+    """
     decisions = {}
-    if METRIC_REVIEW.is_file():
-        for line in METRIC_REVIEW.open(encoding="utf-8"):
-            row = json.loads(line)
-            decisions[row["example_id"]] = row
-    kept = []
+    for path in REVIEWS.values():
+        if path.is_file():
+            for line in path.open(encoding="utf-8"):
+                row = json.loads(line)
+                decisions[row["example_id"]] = row
+    kept, missing = [], []
     for p in made:
-        if p.probe_category != "absent_metric":
+        if p.probe_category not in REVIEWS or p.split not in HELD_OUT_SPLITS:
             kept.append(p)
             continue
         row = decisions.get(p.example_id)
         if row is None or row["question"] != p.question:
-            raise SystemExit(f"{p.example_id}: absent_metric probe has no matching review decision")
-        if row["decision"] == "keep":
+            missing.append(p)
+        elif row["decision"] == "keep":
             kept.append(p)
+    if missing:
+        pending = Path("artifacts/review/pending_probe_reviews.jsonl")
+        pending.parent.mkdir(parents=True, exist_ok=True)
+        with pending.open("w", encoding="utf-8") as f:
+            for p in missing:
+                parent = p.parent_id
+                f.write(
+                    json.dumps(
+                        {
+                            "example_id": p.example_id,
+                            "probe_category": p.probe_category,
+                            "parent_id": parent,
+                            "question": p.question,
+                        }
+                    )
+                    + "\n"
+                )
+        raise SystemExit(f"{len(missing)} probes need a review decision; listed in {pending}")
     return kept
 
 

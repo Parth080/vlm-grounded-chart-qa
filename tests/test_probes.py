@@ -2,6 +2,7 @@ import pytest
 
 from groundedqa.data.probes import (
     chart_words,
+    make_currency_probe,
     make_granularity_probe,
     make_metric_probe,
     make_probe,
@@ -147,3 +148,36 @@ def test_metric_probe_skips_qualified_or_compound_measures(question):
 def test_granularity_probe_skips_a_year_used_as_part_of_a_name():
     q = "How much were the player expenses in the 2017 season?"
     assert make_granularity_probe(parent(q, "2017"), YEARS, ["2016", "2017"]) is None
+
+
+USD_CHART = chart_words(["Year", "Revenue in million U.S. dollars"], [["2019", "5"]], None)
+
+
+@pytest.mark.parametrize("phrase", ["U.S. dollars", "US dollars", "dollars"])
+def test_currency_probe_swaps_to_a_currency_the_chart_does_not_show(phrase):
+    p = make_currency_probe(parent(f"What was the revenue in {phrase} in 2019?", "2019"), USD_CHART)
+    assert p is not None and p.probe_category == "absent_currency" and p.example_id.endswith("-pc")
+    assert p.question.removeprefix("What was the revenue in ").removesuffix(" in 2019?") in {
+        "euros",
+        "British pounds",
+        "Japanese yen",
+    }
+
+
+def test_currency_probe_needs_the_named_currency_on_the_chart():
+    euro_chart = chart_words(["Year", "Revenue in million euros"], [["2019", "5"]], None)
+    assert (
+        make_currency_probe(parent("What was the revenue in dollars in 2019?", "2019"), euro_chart)
+        is None
+    )
+    assert make_currency_probe(parent("What was the revenue in 2019?", "2019"), USD_CHART) is None
+
+
+def test_currency_probe_replaces_the_whole_currency_name():
+    yen_chart = chart_words(["Year", "Expenses in billion Japanese yen"], [["2013", "5"]], None)
+    q = "How many Japanese yen did Kawasaki spend in 2013?"
+    p = make_currency_probe(parent(q, "2013"), yen_chart)
+    assert p.question in {
+        "How many U.S. dollars did Kawasaki spend in 2013?",
+        "How many euros did Kawasaki spend in 2013?",
+    }
