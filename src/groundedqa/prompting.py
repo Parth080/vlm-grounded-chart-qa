@@ -135,18 +135,25 @@ def encode(
     max_length: int,
     img_kwargs: dict | None = None,
     prompt: str = PROMPT_VERSION,
+    mask_unlabeled_evidence: bool = False,
 ) -> Encoded:
-    """Tokenize prompt + target; labels are IGNORE_INDEX everywhere except the reply."""
+    """Tokenize prompt + target; labels are IGNORE_INDEX everywhere except the reply.
+
+    With `mask_unlabeled_evidence`, an answerable example without an evidence label does not
+    supervise its (empty) evidence list: training on "evidence": [] for every unlabeled question
+    taught a smoke-test adapter to never cite evidence. Labeled examples and abstentions (whose
+    evidence must be empty) are supervised in full.
+    """
     img_kwargs = img_kwargs or {}
     full_text = processor.apply_chat_template(messages(ex, True, prompt), tokenize=False)
     prompt_text = processor.apply_chat_template(
         messages(ex, False, prompt), tokenize=False, add_generation_prompt=True
     )
     full = processor(text=[full_text], images=[image], return_tensors="pt", **img_kwargs)
-    prompt = processor(text=[prompt_text], images=[image], return_tensors="pt", **img_kwargs)
+    prompt_enc = processor(text=[prompt_text], images=[image], return_tensors="pt", **img_kwargs)
 
     ids = full["input_ids"][0].tolist()
-    prompt_ids = prompt["input_ids"][0].tolist()
+    prompt_ids = prompt_enc["input_ids"][0].tolist()
     if ids[: len(prompt_ids)] != prompt_ids:
         raise ValueError(f"{ex.example_id}: prompt is not a prefix of the full sequence")
     if len(ids) > max_length:
@@ -166,6 +173,10 @@ def encode(
     labels[len(prompt_ids) : reply_end] = ids[len(prompt_ids) : reply_end]
     if reply_end <= len(prompt_ids) or labels[reply_end - 1] != end_id:
         raise ValueError(f"{ex.example_id}: reply is missing its end-of-turn token")
+    if mask_unlabeled_evidence and ex.answerable and not ex.evidence:
+        _mask_evidence(
+            processor.tokenizer, ex, ids[len(prompt_ids) : reply_end - 1], labels, len(prompt_ids)
+        )
 
     return Encoded(
         input_ids=ids,
@@ -175,5 +186,19 @@ def encode(
         pixel_values=full["pixel_values"],
         image_grid_thw=full["image_grid_thw"],
         n_image_tokens=n_image,
-        n_supervised=reply_end - len(prompt_ids),
+        n_supervised=sum(t != IGNORE_INDEX for t in labels),
     )
+
+
+def _mask_evidence(tokenizer, ex: Example, reply_ids: list[int], labels: list[int], offset: int):
+    """Set labels to IGNORE_INDEX for the tokens that spell the reply's evidence list."""
+    target = target_text(ex)
+    enc = tokenizer(target, add_special_tokens=False, return_offsets_mapping=True)
+    if enc["input_ids"] != reply_ids:
+        raise ValueError(f"{ex.example_id}: reply tokens differ from the target's own tokens")
+    key = '"evidence": '
+    start = target.rindex(key) + len(key)
+    end = target.rindex("]") + 1
+    for i, (a, b) in enumerate(enc["offset_mapping"]):
+        if a < end and b > start:  # token overlaps the evidence list
+            labels[offset + i] = IGNORE_INDEX

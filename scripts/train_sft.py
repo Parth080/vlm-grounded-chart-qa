@@ -117,6 +117,7 @@ def main() -> None:
             t["max_length"],
             image_kwargs(img.get("min_tokens"), img.get("max_tokens")),
             cfg["prompt"],
+            t.get("mask_unlabeled_evidence", True),
         )
 
         # Inspect one prepared batch: shapes and the exact supervised text.

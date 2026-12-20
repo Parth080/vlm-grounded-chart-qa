@@ -85,6 +85,7 @@ class Collator:
     max_length: int
     img_kwargs: dict
     prompt: str = PROMPT_VERSION
+    mask_unlabeled_evidence: bool = True
 
     def __call__(self, batch: list[Example]) -> dict:
         import torch
@@ -100,6 +101,7 @@ class Collator:
                         self.max_length,
                         self.img_kwargs,
                         self.prompt,
+                        self.mask_unlabeled_evidence,
                     )
                 )
         width = max(len(e.input_ids) for e in encs)

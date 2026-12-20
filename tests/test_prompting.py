@@ -143,3 +143,24 @@ def test_both_prompts_supervise_only_the_reply(processor, chart, prompt):
     enc = encode(processor, ex, chart, max_length=4096, prompt=prompt)
     supervised = [t for t in enc.labels if t != IGNORE_INDEX]
     assert processor.tokenizer.decode(supervised) == target_text(ex) + "<|im_end|>"
+
+
+def _supervised_text(processor, enc):
+    return processor.tokenizer.decode([t for t in enc.labels if t != IGNORE_INDEX])
+
+
+def test_unlabeled_answer_does_not_supervise_its_empty_evidence(processor, chart):
+    ex = example(evidence=())
+    masked = encode(processor, ex, chart, 4096, prompt="prompt/v3", mask_unlabeled_evidence=True)
+    full = encode(processor, ex, chart, 4096, prompt="prompt/v3")
+    text = _supervised_text(processor, masked)
+    assert "[]" not in text and '"answer": "42.3"' in text and text.endswith("<|im_end|>")
+    assert 0 < full.n_supervised - masked.n_supervised <= 3  # only the evidence tokens
+    assert masked.input_ids == full.input_ids  # the model still sees the whole reply
+
+
+@pytest.mark.parametrize("answerable", [True, False])
+def test_labeled_answers_and_abstentions_stay_fully_supervised(processor, chart, answerable):
+    ex = example(answerable=answerable)  # the answerable default carries an evidence label
+    masked = encode(processor, ex, chart, 4096, prompt="prompt/v3", mask_unlabeled_evidence=True)
+    assert _supervised_text(processor, masked) == target_text(ex) + "<|im_end|>"
