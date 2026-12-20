@@ -1,0 +1,30 @@
+# The sft-full adapter on the 32 held-out absent_currency val probes (to compare SFT adapters on val).
+# Generation settings are the frozen baseline settings.
+stage: sft-full-val-currency
+
+prompt: prompt/v3 # chosen on validation (prompt-select runs)
+
+model:
+  id: Qwen/Qwen3-VL-2B-Instruct
+  revision: 89644892e4d85e24eaac8bacfd4f463576704203
+  dtype: float16 # T4 (compute capability 7.5) has no native BF16
+  device: cuda:0
+  adapter: ${DATA_DIR}/artifacts/checkpoints/sft-full/final_adapter
+
+data:
+  examples: ${DATA_DIR}/data/chartqa/examples.jsonl
+  manifest: data/manifests/chartqa_splits.csv
+  images_root: ${DATA_DIR}/raw/chartqa/ChartQA Dataset
+  split: val
+  per_slice: null
+  probe_categories: [absent_currency] # added in probes/v3
+
+generation:
+  max_new_tokens: 384
+  batch_size: 8
+
+image:
+  max_tokens: null # model default
+
+checks:
+  blank_image: 0
