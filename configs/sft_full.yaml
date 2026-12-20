@@ -1,0 +1,44 @@
+# SFT: QLoRA on one T4. Grounded answers with evidence where labeled, abstentions on probes.
+stage: sft-full
+
+prompt: prompt/v3 # chosen on validation
+
+model:
+  id: Qwen/Qwen3-VL-2B-Instruct
+  revision: 89644892e4d85e24eaac8bacfd4f463576704203
+  dtype: float16
+  device: cuda:0
+
+lora:
+  r: 16
+  alpha: 32
+  dropout: 0.05
+
+data:
+  examples: ${DATA_DIR}/data/chartqa/examples.jsonl
+  manifest: data/manifests/chartqa_splits.csv
+  images_root: ${DATA_DIR}/raw/chartqa/ChartQA Dataset
+  split: train
+  # 8,000 examples: 2,000 probes and their 2,000 answerable twins (evidence-labeled), 2,500
+  # human-written questions and 1,500 other machine questions. 25% of examples are abstentions.
+  mix: {n_probes: 2000, n_labeled: 2000, n_human: 2500, n_unlabeled: 1500}
+
+image:
+  max_tokens: null # same image size as evaluation
+
+train:
+  seed: 13
+  quantize_4bit: true
+  fp16: true
+  optim: paged_adamw_8bit
+  mask_unlabeled_evidence: true
+  max_length: 2048
+  per_device_batch_size: 2
+  grad_accum: 8 # 16 examples per optimizer step, 500 steps
+  learning_rate: 2.0e-4
+  scheduler: cosine
+  warmup_ratio: 0.05
+  epochs: 1
+  logging_steps: 10
+  save_steps: 50 # about every 15 minutes on a T4
+  output_dir: ${DATA_DIR}/artifacts/checkpoints/sft-full
