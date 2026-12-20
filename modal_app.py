@@ -56,6 +56,9 @@ image = (
             "PYTHONPATH": f"{REPO}/src",
             "PYTHONUNBUFFERED": "1",
             "TOKENIZERS_PARALLELISM": "false",
+            # Variable image sizes fragment the CUDA cache: the T4 smoke run reserved 14.3 GB of
+            # 14.6 GB while using at most 7.8 GB. Expandable segments reduce that fragmentation.
+            "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True",
         }
     )
     .add_local_dir(HERE / "src", f"{REPO}/src", ignore=_SKIP)
