@@ -144,9 +144,9 @@ def prepare(commit: str) -> None:
     volume.commit()
 
 
-@app.function(
-    image=image, volumes={VOL: volume}, gpu=GPU, cpu=2.0, memory=16384, timeout=GPU_TIMEOUT
-)
+# The GPU is attached at launch (`run.with_options(gpu=GPU)`), not in the decorator, so the CPU-only
+# `prepare` can run in a workspace that has no GPU access.
+@app.function(image=image, volumes={VOL: volume}, cpu=2.0, memory=16384, timeout=GPU_TIMEOUT)
 def run(commands_json: str, commit: str) -> None:
     """One T4: run project scripts in order; the Volume is committed every 5 minutes and at exit."""
     _setup(commit)
@@ -177,6 +177,6 @@ def main(action: str, commands: str = "") -> None:
         if not commands:
             raise SystemExit("--commands is required for run")
         json.loads(commands)  # fail fast on malformed JSON
-        run.remote(commands, commit)
+        run.with_options(gpu=GPU).remote(commands, commit)
     else:
         raise SystemExit(f"unknown action {action!r}; use prepare or run")
