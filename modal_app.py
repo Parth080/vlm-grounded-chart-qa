@@ -95,8 +95,9 @@ def _sh(*args: str) -> None:
     subprocess.run(args, check=True, cwd=REPO)
 
 
-# The GPU is attached at launch (`run.with_options(gpu=GPU)`).
-@app.function(image=image, volumes={VOL: volume}, cpu=2.0, memory=16384, timeout=GPU_TIMEOUT)
+@app.function(
+    image=image, volumes={VOL: volume}, gpu=GPU, cpu=2.0, memory=16384, timeout=GPU_TIMEOUT
+)
 def run(commands_json: str, commit: str) -> None:
     """One T4: run project scripts in order; the Volume is committed every 2 minutes and at exit."""
     _setup(commit)
@@ -145,6 +146,6 @@ def main(action: str, commands: str = "") -> None:
         if not commands:
             raise SystemExit("--commands is required for run")
         json.loads(commands)  # fail fast on malformed JSON
-        run.with_options(gpu=GPU).remote(commands, commit)
+        run.remote(commands, commit)
     else:
         raise SystemExit(f"unknown action {action!r}; use upload, upload-examples or run")
