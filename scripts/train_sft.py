@@ -22,6 +22,7 @@ from pathlib import Path
 
 from groundedqa.config import load_config
 from groundedqa.data.charts import load_summaries
+from groundedqa.data.checks import load_checks
 from groundedqa.inference import load_split
 from groundedqa.prompting import IGNORE_INDEX, image_kwargs
 from groundedqa.runs import Run, device_info, peak_memory, sha256_bytes
@@ -31,6 +32,7 @@ from groundedqa.training import (
     build_model,
     checkpoint_marker,
     ids_digest,
+    load_adapter_for_training,
     read_marker,
     select_sft,
 )
@@ -98,10 +100,29 @@ def main() -> None:
     ) as run:
         run.data["device"] = device_info(m["device"])
         pool = load_split(d["examples"], d["manifest"], d["split"])
-        train = select_sft(pool, **d["mix"], seed=t["seed"])
+        if d.get("train_ids"):  # an explicit mix, built and checked offline
+            by_id = {e.example_id: e for e in pool}
+            ids = Path(d["train_ids"]).read_text().split()
+            missing = [i for i in ids if i not in by_id]
+            if missing or len(set(ids)) != len(ids):
+                raise SystemExit(f"train_ids: {len(missing)} not in the split, or duplicates")
+            train = [by_id[i] for i in ids]
+        else:
+            train = select_sft(pool, **d["mix"], seed=t["seed"])
+        checks = load_checks(d["checks"]) if d.get("checks") else None
+        if checks is not None and (
+            gap := [e.example_id for e in train if e.example_id not in checks]
+        ):
+            raise SystemExit(f"{len(gap)} training examples have no check text, e.g. {gap[:3]}")
         data_sha = ids_digest(train)
+        if d.get("checks"):  # changed check texts must not resume an old checkpoint
+            data_sha = sha256_bytes(
+                (data_sha + sha256_bytes(Path(d["checks"]).read_bytes())).encode()
+            )
         run.data["data"] = {
             "chart_summaries": d.get("chart_summaries"),
+            "train_ids": d.get("train_ids"),
+            "checks": d.get("checks"),
             "examples": len(train),
             "data_sha256": data_sha,
             "answerable": sum(e.answerable for e in train),
@@ -110,7 +131,12 @@ def main() -> None:
         }
         (run.dir / "train_ids.txt").write_text("\n".join(e.example_id for e in train) + "\n")
 
-        model, processor, info = build_model(m, cfg["lora"], t["quantize_4bit"], m["device"])
+        if m.get("init_adapter"):  # continue training an existing adapter (SFT v4 from SFT v2)
+            model, processor, info = load_adapter_for_training(
+                m, m["init_adapter"], t["quantize_4bit"], m["device"]
+            )
+        else:
+            model, processor, info = build_model(m, cfg["lora"], t["quantize_4bit"], m["device"])
         run.data["model"] = info
         print(json.dumps(info, indent=2))
         collator = Collator(
@@ -121,6 +147,7 @@ def main() -> None:
             cfg["prompt"],
             t.get("mask_unlabeled_evidence", True),
             summaries=load_summaries(d["chart_summaries"]) if d.get("chart_summaries") else None,
+            checks=checks,
         )
 
         # Inspect one prepared batch: shapes and the exact supervised text.

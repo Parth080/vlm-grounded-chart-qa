@@ -121,6 +121,50 @@ def written_probes(kept) -> list:
     return out
 
 
+TWINS = Path("data/written/written_train.jsonl")  # SFT v4 question twins (assemble_written.py)
+TWIN_METHOD = "written_cell/v1"  # a writer named the cell; code read it; a blind verifier agreed
+
+
+def written_twins(kept) -> list:
+    """Three examples per written unit, on kept training charts: the unanswerable question on
+    chart X (its parent is the close answerable question on X), that answerable question, and the
+    answerable twin on chart Y."""
+    if not TWINS.is_file():
+        return []
+    by_chart = {(e.split, e.source_id): e for e in kept}
+    out = []
+    for row in map(json.loads, TWINS.open(encoding="utf-8")):
+        base = f"chartqa-train-w-{row['unit_id']}"
+        for part, suffix, chart_id in (
+            ("x_answerable", "a", row["x"]),
+            ("x_unanswerable", "u", row["x"]),
+            ("y_twin", "t", row["y"]),
+        ):
+            if chart_id is None:  # why units without a twin chart
+                continue
+            chart = by_chart.get(("train", chart_id))
+            if chart is None:
+                raise SystemExit(f"{base}: chart {chart_id} is not kept in train")
+            q = row[part]
+            answerable = part != "x_unanswerable"
+            ev = q.get("evidence")
+            out.append(
+                replace(
+                    chart,
+                    example_id=f"{base}-{suffix}",
+                    question=q["question"],
+                    answers=(q["answer"],) if answerable else (),
+                    answerable=answerable,
+                    question_source="generated",
+                    probe_category=None if answerable else f"written_{row['kind']}",
+                    parent_id=None if answerable else f"{base}-a",
+                    evidence=(evidence.Evidence(**ev),) if answerable else (),
+                    evidence_method=TWIN_METHOD if answerable else None,
+                )
+            )
+    return out
+
+
 def chart_catalog(root: Path, kept) -> tuple[list[dict], dict[str, charts.ChartInfo]]:
     """Descriptions (chart_summary/v1) and chart-swap matching info for every kept chart."""
     rows, infos = [], {}
@@ -239,6 +283,7 @@ def main() -> None:
         summaries, infos = chart_catalog(args.root, kept)
         swaps = charts.make_chart_swaps([e for e in kept if e.evidence], infos)
         probe_rows = make_probes(args.root, kept) + swaps + written_probes(kept)
+        probe_rows += written_twins(kept)
         examples = examples + probe_rows
         summaries_path = Path("data/charts/chart_summaries.jsonl")
         summaries_path.parent.mkdir(parents=True, exist_ok=True)

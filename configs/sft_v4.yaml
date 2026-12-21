@@ -1,0 +1,49 @@
+# SFT v4: question twins and "check first" replies (prompt/v5). Every unanswerable question written
+# for v4 has an answerable twin worded the same way on a chart that answers it, and a close
+# answerable question on its own chart, so wording alone never decides; every reply starts with
+# what the question needs, what the chart has, and whether they match. Continues from the SFT v2
+# adapter on examples SFT v2 did not see (scripts/build_v4_mix.py). Held out: absent_currency,
+# the what_if and outside_comparison kinds, the varied written questions, ChartQAPro.
+stage: sft-v4
+
+prompt: prompt/v5
+
+model:
+  id: Qwen/Qwen3-VL-2B-Instruct
+  revision: 89644892e4d85e24eaac8bacfd4f463576704203
+  dtype: float16
+  device: cuda:0
+  init_adapter: ${DATA_DIR}/artifacts/checkpoints/sft-v2/final_adapter
+
+lora: # unused when init_adapter is set (the adapter keeps its own r=16, alpha=32)
+  r: 16
+  alpha: 32
+  dropout: 0.05
+
+data:
+  examples: ${DATA_DIR}/data/chartqa/examples.jsonl
+  manifest: data/manifests/chartqa_splits.csv
+  images_root: ${DATA_DIR}/raw/chartqa/ChartQA Dataset
+  split: train
+  train_ids: data/checks/sft_v4_train_ids.txt
+  checks: data/checks/checks.jsonl
+
+image:
+  max_tokens: null # same image size as evaluation
+
+train:
+  seed: 13
+  quantize_4bit: true
+  fp16: true
+  optim: paged_adamw_8bit
+  mask_unlabeled_evidence: true
+  max_length: 2048
+  per_device_batch_size: 2
+  grad_accum: 8 # 16 examples per optimizer step
+  learning_rate: 1.0e-4 # half of SFT v2's: this continues an adapter rather than starting one
+  scheduler: cosine
+  warmup_ratio: 0.05
+  epochs: 1
+  logging_steps: 10
+  save_steps: 50
+  output_dir: ${DATA_DIR}/artifacts/checkpoints/sft-v4

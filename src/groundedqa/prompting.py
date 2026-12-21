@@ -75,13 +75,36 @@ INSTRUCTION_V4 = (
     "Question: "
 )
 
+# v5 ("check first") makes the comparison explicit: what the question needs, what the chart has,
+# and whether they match, before the answer. SFT v3 showed that a chart description alone did not
+# drive the decision (it described charts correctly, then answered anyway).
+INSTRUCTION_V5 = (
+    "Answer the question using only the chart. Reply with a single JSON object on one line, with "
+    "exactly six keys and nothing else.\n"
+    '"needs": first, the information the question asks for, in a few words.\n'
+    '"chart_has": what the chart shows: its measure and unit (or title), its categories or '
+    "years, and its series if there are several.\n"
+    '"match": true if the chart shows what "needs" asks for, otherwise false.\n'
+    + _FIELDS
+    + "Example for an imaginary chart of yearly sales: "
+    '{"needs": "sales in 2016", "chart_has": "Sales in million U.S. dollars; 2012-2018", '
+    '"match": true, "answer": "8.4", "abstain": false, "evidence": [{"series": "", '
+    '"category": "2016", "value": "8.4"}]}\n'
+    "Example for the same chart when asked about sales in Europe: "
+    '{"needs": "sales in Europe", "chart_has": "Sales in million U.S. dollars; 2012-2018; no '
+    'split by region", "match": false, "answer": null, "abstain": true, "evidence": []}\n'
+    "Question: "
+)
+
 PROMPTS = {
     "prompt/v1": INSTRUCTION_V1,
     "prompt/v2": INSTRUCTION_V2,
     "prompt/v3": INSTRUCTION_V3,
     "prompt/v4": INSTRUCTION_V4,
+    "prompt/v5": INSTRUCTION_V5,
 }
 CHART_PROMPTS = {"prompt/v4"}  # replies start with a "chart" description
+CHECK_PROMPTS = {"prompt/v5"}  # replies start with "needs", "chart_has" and "match"
 PROMPT_VERSION = "prompt/v3"  # chosen on validation; every config also names its prompt
 
 
@@ -92,10 +115,14 @@ def user_message(question: str, prompt: str = PROMPT_VERSION) -> dict:
     }
 
 
-def target_text(ex: Example, chart: str | None = None) -> str:
+def target_text(ex: Example, chart: str | None = None, check: dict | None = None) -> str:
     """The reply the model is trained to give for an example; with `chart` (prompt/v4), the
-    reply starts with that description of the chart."""
-    head = {} if chart is None else {"chart": chart}
+    reply starts with that description of the chart; with `check` (prompt/v5), it starts with
+    what the question needs, what the chart has, and whether they match (the example's own
+    answerability, so the check and the decision always agree)."""
+    head: dict = {} if chart is None else {"chart": chart}
+    if check is not None:
+        head.update(needs=check["needs"], chart_has=check["chart_has"], match=ex.answerable)
     if not ex.answerable:
         reply = {**head, "answer": None, "abstain": True, "evidence": []}
     else:
@@ -116,11 +143,12 @@ def messages(
     prompt: str = PROMPT_VERSION,
     reply: str | None = None,
     chart: str | None = None,
+    check: dict | None = None,
 ) -> list[dict]:
     """The chat for an example; with `with_target`, the reply is `reply` or the training target."""
     msgs = [user_message(ex.question, prompt)]
     if with_target:
-        text = target_text(ex, chart) if reply is None else reply
+        text = target_text(ex, chart, check) if reply is None else reply
         msgs.append({"role": "assistant", "content": [{"type": "text", "text": text}]})
     return msgs
 
@@ -172,6 +200,7 @@ def encode(
     mask_unlabeled_evidence: bool = False,
     reply: str | None = None,
     chart: str | None = None,
+    check: dict | None = None,
 ) -> Encoded:
     """Tokenize prompt + target; labels are IGNORE_INDEX everywhere except the reply.
 
@@ -181,13 +210,16 @@ def encode(
     evidence must be empty) are supervised in full.
 
     `reply` replaces the training target with any reply text (DPO's chosen and rejected replies);
-    it is supervised in full. `chart` is the chart description a prompt/v4 target starts with.
+    it is supervised in full. `chart` is the chart description a prompt/v4 target starts with;
+    `check` holds the "needs" and "chart_has" texts a prompt/v5 target starts with.
     """
     if reply is None and (prompt in CHART_PROMPTS) != (chart is not None):
         raise ValueError(f"{ex.example_id}: {prompt} targets need a chart description iff v4")
+    if reply is None and (prompt in CHECK_PROMPTS) != (check is not None):
+        raise ValueError(f"{ex.example_id}: {prompt} targets need a check iff v5")
     img_kwargs = img_kwargs or {}
     full_text = processor.apply_chat_template(
-        messages(ex, True, prompt, reply, chart), tokenize=False
+        messages(ex, True, prompt, reply, chart, check), tokenize=False
     )
     prompt_text = processor.apply_chat_template(
         messages(ex, False, prompt), tokenize=False, add_generation_prompt=True
@@ -224,6 +256,7 @@ def encode(
             labels,
             len(prompt_ids),
             chart,
+            check,
         )
 
     return Encoded(
@@ -239,10 +272,16 @@ def encode(
 
 
 def _mask_evidence(
-    tokenizer, ex: Example, reply_ids: list[int], labels: list[int], offset: int, chart=None
+    tokenizer,
+    ex: Example,
+    reply_ids: list[int],
+    labels: list[int],
+    offset: int,
+    chart=None,
+    check=None,
 ):
     """Set labels to IGNORE_INDEX for the tokens that spell the reply's evidence list."""
-    target = target_text(ex, chart)
+    target = target_text(ex, chart, check)
     enc = tokenizer(target, add_special_tokens=False, return_offsets_mapping=True)
     if enc["input_ids"] != reply_ids:
         raise ValueError(f"{ex.example_id}: reply tokens differ from the target's own tokens")

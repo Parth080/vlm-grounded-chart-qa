@@ -52,6 +52,8 @@ class ExampleScore:
     correct_norm: bool | None  # answerable only
     evidence_correct: bool | None  # answerable with labeled evidence only
     cited_evidence: bool
+    check_stated: bool  # the reply wrote prompt/v5's "match"
+    check_obeyed: bool | None  # match agrees with the decision; None when no check was written
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -106,6 +108,9 @@ def score_example(ex: Example, pred: Prediction) -> ExampleScore:
         correct_norm=correct_norm,
         evidence_correct=evidence_ok,
         cited_evidence=answered and bool(pred.evidence),
+        check_stated=pred.match is not None,
+        # The reply's own check should decide it: "match": false means abstain, true means answer.
+        check_obeyed=None if pred.match is None else (pred.match is not pred.abstain),
     )
 
 
@@ -141,6 +146,16 @@ def summarize(scores: list[ExampleScore]) -> list[dict]:
         ),
         _rate(
             "text_fallback_rate", METRICS_VERSION, sum(s.text_fallback for s in scores), len(scores)
+        ),
+        # prompt/v5 only: how often a reply writes its check, and how often it then follows it.
+        _rate(
+            "check_stated_rate", METRICS_VERSION, sum(s.check_stated for s in scores), len(scores)
+        ),
+        _rate(
+            "check_obeyed_rate",
+            METRICS_VERSION,
+            sum(bool(s.check_obeyed) for s in scores if s.check_obeyed is not None),
+            sum(s.check_obeyed is not None for s in scores),
         ),
     ]
     return [r for r in rows if r["denominator"]]

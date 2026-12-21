@@ -94,6 +94,7 @@ class Collator:
     prompt: str = PROMPT_VERSION
     mask_unlabeled_evidence: bool = True
     summaries: dict[str, str] | None = None  # chart descriptions, for prompt/v4 targets
+    checks: dict[str, dict] | None = None  # "needs" and "chart_has" by example, for prompt/v5
 
     def __call__(self, batch: list[Example]) -> dict:
         import torch
@@ -111,6 +112,7 @@ class Collator:
                         self.prompt,
                         self.mask_unlabeled_evidence,
                         chart=self.summaries[ex.source_id] if self.summaries else None,
+                        check=self.checks[ex.example_id] if self.checks else None,
                     )
                 )
         width = max(len(e.input_ids) for e in encs)

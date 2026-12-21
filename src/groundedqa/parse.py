@@ -54,6 +54,7 @@ class Parsed:
     abstain: bool = False
     evidence: list[Evidence] = field(default_factory=list)
     error: str | None = None
+    match: bool | None = None  # prompt/v5's own check: does the chart show what is asked?
 
 
 def _first_json_object(text: str) -> tuple[str | None, bool]:
@@ -130,7 +131,12 @@ def _from_json(obj: dict) -> Parsed:
         return Parsed(False, "json", error="abstain is true but an answer or evidence is given")
     if not abstain and not answer:
         return Parsed(False, "json", error="abstain is false but the answer is empty")
-    return Parsed(True, "json", answer=answer or None, abstain=abstain, evidence=evidence)
+    # prompt/v5 replies state "match" before deciding; keep it so the decision can be compared
+    # with the model's own check. Other prompts do not write it.
+    match = obj.get("match") if isinstance(obj.get("match"), bool) else None
+    return Parsed(
+        True, "json", answer=answer or None, abstain=abstain, evidence=evidence, match=match
+    )
 
 
 def parse_output(raw: str) -> Parsed:

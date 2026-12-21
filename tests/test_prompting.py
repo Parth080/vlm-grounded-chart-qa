@@ -194,3 +194,37 @@ def test_v4_needs_a_chart_and_v3_refuses_one(processor, chart):
         encode(processor, example(), chart, 4096, prompt="prompt/v4")
     with pytest.raises(ValueError):
         encode(processor, example(), chart, 4096, prompt="prompt/v3", chart=SUMMARY)
+
+
+CHECK = {"needs": "revenue in 2019", "chart_has": "Revenue in million U.S. dollars; 2015-2020"}
+
+
+@pytest.mark.parametrize("answerable", [True, False])
+def test_v5_reply_starts_with_the_check_and_match_follows_answerability(
+    processor, chart, answerable
+):
+    ex = example(answerable=answerable)
+    enc = encode(processor, ex, chart, 4096, prompt="prompt/v5", check=CHECK)
+    text = _supervised_text(processor, enc)
+    assert text == target_text(ex, check=CHECK) + "<|im_end|>"
+    reply = json.loads(target_text(ex, check=CHECK))
+    assert list(reply)[:3] == ["needs", "chart_has", "match"]
+    assert reply["match"] is answerable and reply["abstain"] is (not answerable)
+    p = parse_output(target_text(ex, check=CHECK))
+    assert p.parse_ok and p.abstain is (not answerable)
+
+
+def test_v5_masks_unlabeled_evidence_but_keeps_the_check(processor, chart):
+    ex = example(evidence=())
+    masked = encode(
+        processor, ex, chart, 4096, prompt="prompt/v5", mask_unlabeled_evidence=True, check=CHECK
+    )
+    text = _supervised_text(processor, masked)
+    assert CHECK["chart_has"] in text and '"match": true' in text and "[]" not in text
+
+
+def test_v5_needs_a_check_and_v3_refuses_one(processor, chart):
+    with pytest.raises(ValueError):
+        encode(processor, example(), chart, 4096, prompt="prompt/v5")
+    with pytest.raises(ValueError):
+        encode(processor, example(), chart, 4096, prompt="prompt/v3", check=CHECK)

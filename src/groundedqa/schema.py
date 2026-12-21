@@ -76,8 +76,9 @@ class Example:
         return cls(**d)
 
 
-# Unanswerable questions written directly for a chart rather than derived from an answerable one.
-WRITTEN_PROBES = {"varied_heldout"}
+# Unanswerable questions written directly for a chart rather than derived from an answerable one
+# (ChartQAPro's are written by its authors; the others by this project).
+WRITTEN_PROBES = {"varied_heldout", "chartqapro_unanswerable"}
 
 
 def validate_example(ex: Example) -> list[str]:
@@ -119,6 +120,7 @@ class Prediction:
     abstain: bool = False
     evidence: list[Evidence] = field(default_factory=list)
     confidence: float | None = None  # stays None unless a measured source exists
+    match: bool | None = None  # prompt/v5's own check, when the reply states one
     error: str | None = None
     schema_version: str = SCHEMA_VERSION
 
