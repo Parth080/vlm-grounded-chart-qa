@@ -8,7 +8,6 @@ import subprocess
 import sys
 import threading
 import time
-from importlib.metadata import version
 from pathlib import Path
 from urllib.error import URLError
 from urllib.request import urlopen
@@ -22,6 +21,7 @@ VOLUME = Path("/vol")
 PORT = "30000"
 ADAPTER_NAME = "chart-adapter"
 IMAGES = {"vllm": "vllm/vllm-openai:v0.35.0", "sglang": "lmsysorg/sglang:v1.0.0"}
+ENGINE_BIN = {"vllm": Path("/opt/venv/bin"), "sglang": Path("/opt/sglang/bin")}
 ENGINE = os.environ.get("GROUNDEDQA_SERVE_ENGINE", "vllm")
 
 if modal.is_local():
@@ -35,8 +35,13 @@ if modal.is_local():
 app = modal.App(APP)
 volume = modal.Volume.from_name(APP)
 image = (
-    modal.Image.from_registry(IMAGES[ENGINE])
+    modal.Image.from_registry(
+        IMAGES[ENGINE],
+        add_python="3.12",
+        setup_dockerfile_commands=["ENV PATH=/usr/local/bin:$PATH"],
+    )
     .entrypoint([])
+    .pip_install("numpy", "pyyaml")
     .env(
         {
             "PYTHONPATH": str(REPO / "src"),
@@ -137,11 +142,20 @@ def run_benchmark(engine: str, config_path: str, commit: str) -> None:
         raise FileNotFoundError("the adapter must be in the project volume")
     with Run(
         f"compat-{engine}",
-        version=version(engine),
         image=IMAGES[engine],
         config_sha256=sha256_bytes(raw),
     ) as run:
         cmd = server_command(engine, config)
+        engine_bin = ENGINE_BIN[engine]
+        cmd[0] = str(engine_bin / cmd[0])
+        engine_env = {**os.environ, "PATH": f"{engine_bin}:{os.environ['PATH']}"}
+        run.data["version"] = subprocess.check_output(
+            [str(engine_bin / "python"), "-c", "from importlib.metadata import version; "
+             "import sys; print(version(sys.argv[1]))", engine],
+            text=True,
+            timeout=10,
+            env=engine_env,
+        ).strip()
         client_model = (
             f"{config['model']['id']}:{ADAPTER_NAME}" if engine == "sglang" else ADAPTER_NAME
         )
@@ -149,7 +163,7 @@ def run_benchmark(engine: str, config_path: str, commit: str) -> None:
         run.data["client_model"] = client_model
         with (run.dir / "server.log").open("w") as log:
             server = subprocess.Popen(
-                cmd, stdout=log, stderr=subprocess.STDOUT, start_new_session=True
+                cmd, stdout=log, stderr=subprocess.STDOUT, start_new_session=True, env=engine_env
             )
             stop = threading.Event()
             memory = []
