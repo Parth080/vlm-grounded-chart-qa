@@ -27,6 +27,7 @@ REPO = "Parth0124/vlm-grounded-chart-qa"
 WORK = Path("/kaggle/working")
 DATA = Path("/tmp/groundedqa-serving")
 CONFIG = "configs/sft_v2_test.yaml"
+ENGINES = ("vllm", "sglang")
 ZIP_DIGEST = "1bf310e5a51101681495c4a24f4f29d22c4f70b52df24e2e4feb0d79cae3c160"
 
 
@@ -168,7 +169,7 @@ def benchmark(engine: str, version: str, cuda: str, driver: str, uv: str, inputs
             print(f"Installed {engine} {version}", flush=True)
             run.data["phase"] = "input verification"
             inputs.result(timeout=300)
-            command = server_command(engine, config)
+            command = server_command(engine, config, engine_version=version)
             command[0] = str(python.with_name(engine))
             if engine == "sglang":
                 command = [str(python), "-m", "sglang.launch_server", "--model-path", *command[2:]]
@@ -263,7 +264,8 @@ def main() -> None:
     with ThreadPoolExecutor(max_workers=1) as executor:
         inputs = executor.submit(fetch_inputs)
         for engine, version, cuda in versions:
-            benchmark(engine, version, cuda, driver, uv, inputs)
+            if engine in ENGINES:
+                benchmark(engine, version, cuda, driver, uv, inputs)
 
 
 if __name__ == "__main__":

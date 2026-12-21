@@ -11,7 +11,7 @@ PORT = "30000"
 ADAPTER_NAME = "chart-adapter"
 
 
-def server_command(engine: str, config: dict) -> list[str]:
+def server_command(engine: str, config: dict, *, engine_version: str = "1.0.0") -> list[str]:
     model = config["model"]
     common = [
         "--revision",
@@ -45,6 +45,11 @@ def server_command(engine: str, config: dict) -> list[str]:
             "--limit-mm-per-prompt",
             '{"image":1,"video":0}',
         ]
+    graph_flags = (
+        ["--disable-cuda-graph"]
+        if engine_version.startswith("0.")
+        else ["--disable-decode-cuda-graph", "--disable-prefill-cuda-graph"]
+    )
     return [
         "sglang",
         "serve",
@@ -60,7 +65,7 @@ def server_command(engine: str, config: dict) -> list[str]:
         "4",
         "--mem-fraction-static",
         "0.8",
-        "--disable-cuda-graph",
+        *graph_flags,
         "--attention-backend",
         "torch_native",
         "--lora-backend",
