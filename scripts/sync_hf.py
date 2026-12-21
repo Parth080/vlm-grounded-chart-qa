@@ -43,7 +43,7 @@ def build(runs_dir: Path, notes_path: Path) -> list[str]:
         Path("artifacts/data/chartqa/examples.jsonl"), Path("data/manifests"), STAGING / "data"
     )
     shutil.copytree("data/reviews", STAGING / "reviews")
-    for extra in ("dpo", "charts", "heldout", "eval"):
+    for extra in ("dpo", "charts", "heldout", "eval", "checks", "written"):
         if Path("data", extra).is_dir():
             shutil.copytree(Path("data", extra), STAGING / "data" / extra)
 
