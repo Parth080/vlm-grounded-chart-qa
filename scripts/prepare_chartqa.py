@@ -192,10 +192,10 @@ def main() -> None:
             HASH_SIZE * HASH_SIZE,
             content={"same_data_table": {sid: d for sid, d in tables.items() if d is not None}},
         )
-        charts = {sid: (split_of[sid], name) for sid, name in imgname.items()}
+        chart_files = {sid: (split_of[sid], name) for sid, name in imgname.items()}
         report.add_groups(
             "same_title_and_values",
-            chartqa.same_title_groups(args.root, charts, TITLE_MIN_AGREEMENT),
+            chartqa.same_title_groups(args.root, chart_files, TITLE_MIN_AGREEMENT),
         )
         excluded = exclusions(report)
         kept = [e for e in examples if f"{e.split}:{e.source_id}" not in excluded]
