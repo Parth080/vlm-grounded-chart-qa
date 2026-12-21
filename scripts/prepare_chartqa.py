@@ -6,6 +6,7 @@ Outputs:
     artifacts/data/chartqa/examples.jsonl  canonical records (untracked: contains dataset text)
     data/manifests/chartqa_splits.csv      IDs, split, chart ID, question source, image SHA-256
     data/manifests/chartqa_audit.json      counts, manifest digest and leakage findings
+    data/charts/chart_summaries.jsonl      what each kept chart visibly shows (prompt/v4 replies)
     artifacts/runs/<run_id>/run.json       run manifest
 """
 
@@ -19,7 +20,7 @@ from collections import Counter
 from dataclasses import replace
 from pathlib import Path
 
-from groundedqa.data import chartqa, evidence, probes
+from groundedqa.data import chartqa, charts, evidence, probes
 from groundedqa.data.leakage import audit, exclusions
 from groundedqa.images import dhash
 from groundedqa.runs import Run, sha256_bytes
@@ -81,6 +82,36 @@ def make_probes(root: Path, parents) -> list:
         v1 += [made[0]] if made[0] is not None else []
         v2 += [p for p in made[1:] if p is not None]
     return v1 + apply_reviews(v2)
+
+
+def chart_catalog(root: Path, kept) -> tuple[list[dict], dict[str, charts.ChartInfo]]:
+    """Descriptions (chart_summary/v1) and chart-swap matching info for every kept chart."""
+    rows, infos = [], {}
+    for e in sorted(kept, key=lambda x: (x.split, x.source_id)):
+        if e.source_id in infos:  # chart IDs are unique across splits
+            continue
+        name = e.image_path.rsplit("/", 1)[1]
+        header, table = evidence.read_raw_table(chartqa.table_path(root, e.split, name))
+        ann = probes.load_annotation(chartqa.annotation_path(root, e.split, name))
+        family = evidence.chart_family(e.source_id)
+        rows.append(
+            {
+                "split": e.split,
+                "source_id": e.source_id,
+                "summary": charts.describe(header, table, ann, family),
+            }
+        )
+        infos[e.source_id] = charts.ChartInfo(
+            source_id=e.source_id,
+            split=e.split,
+            family=family,
+            image_path=e.image_path,
+            image_sha256=e.image_sha256,
+            words=probes.chart_words(header, table, ann),
+            measure_words=charts.measure_words(charts.measure_label(header, ann, family)),
+            year_axis=charts.is_year_axis(charts.category_labels(table, ann, family)),
+        )
+    return rows, infos
 
 
 def apply_reviews(made: list) -> list:
@@ -168,8 +199,15 @@ def main() -> None:
         )
         excluded = exclusions(report)
         kept = [e for e in examples if f"{e.split}:{e.source_id}" not in excluded]
-        probe_rows = make_probes(args.root, kept)
+        summaries, infos = chart_catalog(args.root, kept)
+        swaps = charts.make_chart_swaps([e for e in kept if e.evidence], infos)
+        probe_rows = make_probes(args.root, kept) + swaps
         examples = examples + probe_rows
+        summaries_path = Path("data/charts/chart_summaries.jsonl")
+        summaries_path.parent.mkdir(parents=True, exist_ok=True)
+        with summaries_path.open("w", encoding="utf-8") as f:
+            for row in summaries:
+                f.write(json.dumps(row, ensure_ascii=False) + "\n")
         write_jsonl(args.out / "examples.jsonl", examples)
 
         buf = io.StringIO()
@@ -255,6 +293,7 @@ def main() -> None:
             "examples": str(args.out / "examples.jsonl"),
             "manifest": str(manifest_path),
             "audit": str(audit_path),
+            "chart_summaries": str(summaries_path),
         }
         run.data["counts"] = {
             "examples": n,

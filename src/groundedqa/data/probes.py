@@ -39,7 +39,7 @@ from pathlib import Path
 from groundedqa.answers import is_year
 from groundedqa.schema import Example
 
-VERSION = "probes/v3"
+VERSION = "probes/v4"  # v4 adds chart_swap probes (groundedqa.data.charts)
 MIN_YEAR_GAP = 3
 
 # Countries common in ChartQA charts. Used both to recognize a country category and as the pool
