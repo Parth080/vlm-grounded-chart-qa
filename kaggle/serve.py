@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import ctypes
 import hashlib
 import json
 import os
@@ -144,6 +145,19 @@ def install(uv: str, root: Path, engine: str, version: str, cuda: str, log) -> P
     return python
 
 
+def cuda_linker_directory(root: Path) -> Path:
+    """Expose the active driver under the name the FlashInfer linker expects."""
+    ctypes.CDLL("libcuda.so.1")
+    mapped = Path("/proc/self/maps").read_text().splitlines()
+    loaded = next((line.rsplit(maxsplit=1)[-1] for line in mapped if "/libcuda.so." in line), None)
+    if not loaded:
+        raise RuntimeError("could not locate the active CUDA driver library")
+    directory = root / "cuda-linker"
+    directory.mkdir()
+    (directory / "libcuda.so").symlink_to(Path(loaded).resolve(strict=True))
+    return directory
+
+
 def benchmark(engine: str, version: str, cuda: str, driver: str, uv: str, inputs) -> None:
     from groundedqa.config import load_config
     from groundedqa.runs import Run, sha256_bytes
@@ -185,6 +199,11 @@ def benchmark(engine: str, version: str, cuda: str, driver: str, uv: str, inputs
                 "HF_HUB_OFFLINE": "1",
                 "PATH": f"{python.parent}:{os.environ['PATH']}",
             }
+            if engine == "sglang":
+                linker = str(cuda_linker_directory(Path(root)))
+                env["LIBRARY_PATH"] = os.pathsep.join(
+                    filter(None, (linker, env.get("LIBRARY_PATH")))
+                )
             with (run.dir / "server.log").open("w") as log:
                 start = time.monotonic()
                 process = subprocess.Popen(
