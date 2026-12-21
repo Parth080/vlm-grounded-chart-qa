@@ -76,6 +76,10 @@ class Example:
         return cls(**d)
 
 
+# Unanswerable questions written directly for a chart rather than derived from an answerable one.
+WRITTEN_PROBES = {"varied_heldout"}
+
+
 def validate_example(ex: Example) -> list[str]:
     problems = []
     if ex.split not in SPLITS:
@@ -95,7 +99,8 @@ def validate_example(ex: Example) -> list[str]:
     if ex.evidence and not ex.evidence_method:
         problems.append("evidence is present but evidence_method is not set")
     if ex.probe_category is not None and ex.parent_id is None:
-        problems.append("probe has no parent_id")
+        if ex.probe_category not in WRITTEN_PROBES:
+            problems.append("probe has no parent_id")
     if len(ex.image_sha256) != 64:
         problems.append("image_sha256 must be a 64-character hex digest")
     return problems

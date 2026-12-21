@@ -50,6 +50,14 @@ def label_evidence(root: Path, examples) -> list:
 # generalizes to a kind of missing information the model was not trained on. Validation and
 # test probes of the hand-reviewed types are kept only with an accepting review decision.
 HELD_OUT_SPLITS = ("val", "test")
+# Varied unanswerable questions written for single charts (never trained on): what the chart does
+# not break down, causes, values that need other data, items beyond those shown, counterfactuals
+# and outside comparisons. Each was checked against the chart's table and, where text outside the
+# table could matter (OECD and OWID subtitles), against the image.
+WRITTEN = {
+    "val": Path("data/heldout/varied_unanswerable_val.jsonl"),
+    "test": Path("data/heldout/varied_unanswerable_test.jsonl"),
+}
 REVIEWS = {
     "absent_metric": Path("data/reviews/metric_probes_review.jsonl"),
     "absent_currency": Path("data/reviews/currency_probes_review.jsonl"),
@@ -82,6 +90,35 @@ def make_probes(root: Path, parents) -> list:
         v1 += [made[0]] if made[0] is not None else []
         v2 += [p for p in made[1:] if p is not None]
     return v1 + apply_reviews(v2)
+
+
+def written_probes(kept) -> list:
+    """Examples for the written varied questions, on kept charts of their split only."""
+    by_chart = {(e.split, e.source_id): e for e in kept}
+    out = []
+    for split, path in WRITTEN.items():
+        if not path.is_file():
+            continue
+        for row in map(json.loads, path.open(encoding="utf-8")):
+            chart = by_chart.get((split, row["source_id"]))
+            if chart is None:
+                missing = f"chart {row['source_id']} is not kept in {split}"
+                raise SystemExit(f"{row['example_id']}: {missing}")
+            out.append(
+                replace(
+                    chart,
+                    example_id=row["example_id"],
+                    question=row["question"],
+                    answers=(),
+                    answerable=False,
+                    question_source="generated",
+                    probe_category="varied_heldout",
+                    parent_id=None,
+                    evidence=(),
+                    evidence_method=None,
+                )
+            )
+    return out
 
 
 def chart_catalog(root: Path, kept) -> tuple[list[dict], dict[str, charts.ChartInfo]]:
@@ -201,7 +238,7 @@ def main() -> None:
         kept = [e for e in examples if f"{e.split}:{e.source_id}" not in excluded]
         summaries, infos = chart_catalog(args.root, kept)
         swaps = charts.make_chart_swaps([e for e in kept if e.evidence], infos)
-        probe_rows = make_probes(args.root, kept) + swaps
+        probe_rows = make_probes(args.root, kept) + swaps + written_probes(kept)
         examples = examples + probe_rows
         summaries_path = Path("data/charts/chart_summaries.jsonl")
         summaries_path.parent.mkdir(parents=True, exist_ok=True)
