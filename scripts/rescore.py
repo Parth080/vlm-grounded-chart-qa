@@ -56,6 +56,7 @@ def main() -> None:
                     abstain=q.abstain,
                     evidence=q.evidence,
                     error=q.error,
+                    match=q.match,
                 )
             )
         scores = [score_example(e, p) for e, p in zip(examples, preds, strict=True)]

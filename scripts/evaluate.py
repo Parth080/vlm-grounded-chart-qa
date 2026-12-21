@@ -118,6 +118,7 @@ def main() -> None:
                     abstain=parsed.abstain,
                     evidence=parsed.evidence,
                     error=parsed.error,
+                    match=parsed.match,
                 )
             )
         wall_seconds = time.perf_counter() - wall_start
