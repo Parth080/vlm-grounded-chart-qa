@@ -1,0 +1,38 @@
+# Four optimizer steps covering the largest retained v4 inputs before committing to a full run.
+stage: smoke-sft-v4-t4
+prompt: prompt/v5
+
+model:
+  id: Qwen/Qwen3-VL-2B-Instruct
+  revision: 89644892e4d85e24eaac8bacfd4f463576704203
+  dtype: float16
+  device: cuda:0
+  init_adapter: ${DATA_DIR}/artifacts/checkpoints/sft-v2/final_adapter
+
+data:
+  examples: ${DATA_DIR}/data/chartqa/examples.jsonl
+  manifest: data/manifests/chartqa_splits.csv
+  images_root: ${DATA_DIR}/raw/chartqa/ChartQA Dataset
+  split: train
+  train_ids: data/checks/sft_v4_smoke_ids.txt
+  checks: data/checks/checks.jsonl
+
+image:
+  max_tokens: 1536
+
+train:
+  seed: 13
+  quantize_4bit: true
+  fp16: true
+  optim: paged_adamw_8bit
+  mask_unlabeled_evidence: true
+  max_length: 2048
+  per_device_batch_size: 2
+  grad_accum: 1
+  learning_rate: 1.0e-4
+  scheduler: cosine
+  warmup_ratio: 0.05
+  max_steps: 4
+  logging_steps: 1
+  save_steps: 4
+  output_dir: ${DATA_DIR}/artifacts/checkpoints/smoke-sft-v4-t4

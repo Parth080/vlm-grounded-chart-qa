@@ -115,6 +115,10 @@ def export_data(examples_path: Path, manifests: Path, out: Path) -> dict:
             f.write(json.dumps(row, ensure_ascii=False) + "\n")
     shutil.copy(manifests / "chartqa_splits.csv", out / "splits.csv")
     shutil.copy(manifests / "chartqa_audit.json", out / "audit.json")
+    external_manifest = manifests / "chartqapro_splits.csv"
+    if external_manifest.is_file():
+        (out / "manifests").mkdir()
+        shutil.copy(external_manifest, out / "manifests" / external_manifest.name)
 
     by = Counter((e.split, e.probe_category) for e in probes)
     cats = sorted({c for _, c in by})
