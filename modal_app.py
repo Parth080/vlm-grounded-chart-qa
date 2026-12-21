@@ -128,6 +128,7 @@ def _run_commands(
 def t4_job(commands_json: str, commit: str, job_id: str) -> None:
     """One T4: run project scripts in order; the Volume is committed every 2 minutes and at exit."""
     _setup(commit)
+    os.environ["GROUNDEDQA_MODAL_JOB_ID"] = job_id
     if not (Path(VOL) / "data/chartqa/examples.jsonl").is_file():
         raise SystemExit("data missing in the Volume: run --action upload first")
     _sh("nvidia-smi", "--query-gpu=name,memory.total,driver_version", "--format=csv")

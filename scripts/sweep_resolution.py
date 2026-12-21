@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import os
 import subprocess
 import sys
 from copy import deepcopy
@@ -97,8 +98,20 @@ def main() -> None:
     with Run("resolution-sweep", config_sha256=sha256_bytes(raw), split=split) as run:
         ids = run.dir / "examples.txt"
         ids.write_text("\n".join(ex.example_id for ex in examples) + "\n")
+        progress_path = run.dir / "progress.json"
+        job_id = os.environ.get("GROUNDEDQA_MODAL_JOB_ID")
+        if job_id:
+            signature = sha256_bytes(raw + ids.read_bytes())[:12]
+            progress_path = Path("artifacts/modal-jobs") / f"{job_id}-sweep-{signature}.json"
+        progress_path.parent.mkdir(parents=True, exist_ok=True)
+        completed = json.loads(progress_path.read_text()) if progress_path.exists() else {}
         results = []
         for cap, batch in product(dict.fromkeys(args.caps), dict.fromkeys(args.batch_sizes)):
+            key = f"{cap}-{batch}"
+            if key in completed:
+                print(f"Reusing completed setting {key}", flush=True)
+                results.append(completed[key])
+                continue
             name = f"{run.run_id}-cap{cap}-batch{batch}"
             config = deepcopy(base)
             config.update(stage=name, image={"max_tokens": cap}, checks={})
@@ -140,6 +153,10 @@ def main() -> None:
             else:
                 row["log"] = str(log_path)
             results.append(row)
+            completed[key] = row
+            pending = progress_path.with_suffix(".tmp")
+            pending.write_text(json.dumps(completed, indent=2) + "\n")
+            pending.replace(progress_path)
             print(json.dumps(row), flush=True)
 
         mark_pareto(results)
