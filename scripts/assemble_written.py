@@ -110,6 +110,13 @@ def check_unit(unit: dict, task: dict, cards: dict, verdicts: dict) -> tuple[dic
             c = cell(chart["table"], q.get("series", ""), q.get("category", ""))
             if c is None:
                 problems.append(f"{part}: no single table cell for series/category")
+            elif (
+                answer_type in ("label_max", "label_min")
+                and chart["table_rows"] > len(chart["table"]) - 1
+            ):
+                # The card shows only the first rows of a long table, so the true extreme may
+                # not be among them; such a claim cannot be checked here.
+                problems.append(f"{part}: {answer_type} on a table the card truncates")
             elif answer_type in ("label_max", "label_min") and not extreme_ok(
                 chart["table"], c, answer_type
             ):
