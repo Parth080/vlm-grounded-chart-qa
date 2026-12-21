@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parent
 REPO = Path("/root/repo")
 VOLUME = Path("/vol")
 PORT = "30000"
+ADAPTER_NAME = "chart-adapter"
 IMAGES = {"vllm": "vllm/vllm-openai:v0.35.0", "sglang": "lmsysorg/sglang:v1.0.0"}
 ENGINE = os.environ.get("GROUNDEDQA_SERVE_ENGINE", "vllm")
 
@@ -65,7 +66,7 @@ def server_command(engine: str, config: dict) -> list[str]:
         "float16",
         "--enable-lora",
     ]
-    lora = f"chart-adapter={model['adapter']}"
+    lora = f"{ADAPTER_NAME}={model['adapter']}"
     if engine == "vllm":
         return [
             "vllm",
@@ -141,7 +142,11 @@ def run_benchmark(engine: str, config_path: str, commit: str) -> None:
         config_sha256=sha256_bytes(raw),
     ) as run:
         cmd = server_command(engine, config)
+        client_model = (
+            f"{config['model']['id']}:{ADAPTER_NAME}" if engine == "sglang" else ADAPTER_NAME
+        )
         run.data["server_command"] = cmd
+        run.data["client_model"] = client_model
         with (run.dir / "server.log").open("w") as log:
             server = subprocess.Popen(
                 cmd, stdout=log, stderr=subprocess.STDOUT, start_new_session=True
@@ -177,7 +182,7 @@ def run_benchmark(engine: str, config_path: str, commit: str) -> None:
                         "--engine",
                         engine,
                         "--model",
-                        "chart-adapter",
+                        client_model,
                         "--per-slice",
                         "1",
                         "--timeout",
