@@ -46,5 +46,5 @@ train:
   warmup_ratio: 0.05
   epochs: 1
   logging_steps: 10
-  save_steps: 50
+  save_steps: 10 # keep a durable checkpoint about every three minutes on a T4
   output_dir: ${DATA_DIR}/artifacts/checkpoints/sft-v4
