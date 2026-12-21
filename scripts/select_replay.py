@@ -2,10 +2,10 @@
 
     uv run python scripts/select_replay.py
 
-SFT v4 continues from the SFT v2 adapter, so these are training examples SFT v2 did not see:
-real questions (so accuracy holds), real questions worded like probes (so they are not refused),
-and template probes (so their abstention holds under the new reply format). Every chart swap
-comes with its parent, the same question on the chart that answers it.
+SFT v4 continues from the SFT v2 adapter. Replay uses new examples: real questions, real
+questions worded like probes, and template probes with the new reply format. Each chart swap
+keeps its answerable parent even if SFT v2 trained on that parent, so the same question appears
+with both charts.
 
 Outputs (in artifacts/written/):
     replay_ids.txt      the chosen example IDs

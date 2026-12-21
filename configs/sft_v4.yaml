@@ -2,8 +2,9 @@
 # for v4 has an answerable twin worded the same way on a chart that answers it, and a close
 # answerable question on its own chart, so wording alone never decides; every reply starts with
 # what the question needs, what the chart has, and whether they match. Continues from the SFT v2
-# adapter on examples SFT v2 did not see (scripts/build_v4_mix.py). Held out: absent_currency,
-# the what_if and outside_comparison kinds, the varied written questions, ChartQAPro.
+# adapter on new written examples and checked replay (scripts/build_v4_mix.py). Replay excludes
+# v2's training examples except where a chart swap needs its answerable parent. Held out:
+# absent_currency, what_if, outside_comparison, the varied written questions, and ChartQAPro.
 stage: sft-v4
 
 prompt: prompt/v5
@@ -29,7 +30,7 @@ data:
   checks: data/checks/checks.jsonl
 
 image:
-  max_tokens: null # same image size as evaluation
+  max_tokens: 1536 # keep the largest charts within max_length without truncating the reply
 
 train:
   seed: 13

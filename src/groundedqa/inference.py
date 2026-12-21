@@ -82,6 +82,9 @@ class Generation:
     prompt_tokens: int
     image_tokens: int
     output_tokens: int
+    batch_preprocess_seconds: float
+    processed_height: int
+    processed_width: int
 
 
 def generate(
@@ -95,6 +98,7 @@ def generate(
     """Greedy decoding for a batch of (example, PIL image) pairs."""
     import torch
 
+    prep_start = time.perf_counter()
     texts = [
         processor.apply_chat_template(
             messages(ex, with_target=False, prompt=prompt),
@@ -110,9 +114,12 @@ def generate(
         padding=True,
         **(img_kwargs or {}),
     ).to(model.device)
-    merge = processor.image_processor.merge_size**2
-    image_tokens = [int(g.prod()) // merge for g in inputs["image_grid_thw"]]
+    image_processor = processor.image_processor
+    tokens_per_merge = image_processor.merge_size**2
+    grids = inputs["image_grid_thw"].tolist()
+    patch = image_processor.patch_size
     start = time.perf_counter()
+    prep_seconds = start - prep_start
     with torch.inference_mode():
         out = model.generate(**inputs, max_new_tokens=max_new_tokens, do_sample=False)
     if model.device.type == "cuda":
@@ -123,6 +130,7 @@ def generate(
     results = []
     for i, (ex, _) in enumerate(batch):
         tokens = [t for t in new[i].tolist() if t != pad]
+        frames, height, width = grids[i]
         results.append(
             Generation(
                 example_id=ex.example_id,
@@ -130,8 +138,11 @@ def generate(
                 batch_seconds=elapsed,
                 batch_size=len(batch),
                 prompt_tokens=int(inputs["attention_mask"][i].sum()),
-                image_tokens=image_tokens[i],
+                image_tokens=frames * height * width // tokens_per_merge,
                 output_tokens=len(tokens),
+                batch_preprocess_seconds=prep_seconds,
+                processed_height=height * patch,
+                processed_width=width * patch,
             )
         )
     return results
