@@ -80,8 +80,10 @@ def main() -> None:
     ap.add_argument("--concurrency", nargs="+", type=int, default=[1, 4])
     ap.add_argument("--per-slice", type=int, default=2)
     ap.add_argument("--timeout", type=float, default=90)
+    ap.add_argument("--warmup-timeout", type=float, help="timeout for the untimed first request")
     args = ap.parse_args()
-    if min(*args.concurrency, args.per_slice, args.timeout) <= 0:
+    warmup_timeout = args.timeout if args.warmup_timeout is None else args.warmup_timeout
+    if min(*args.concurrency, args.per_slice, args.timeout, warmup_timeout) <= 0:
         ap.error("concurrency, examples per slice and timeout must be positive")
 
     raw, cfg = load_config(args.config)
@@ -103,7 +105,8 @@ def main() -> None:
         f"serve-{args.engine}", model=args.model, config_sha256=sha256_bytes(raw), prompt=prompt
     ) as run:
         # Warm the model with a real image before measuring. Keep payload encoding outside timing.
-        send(requests[0])
+        completion(args.url, requests[0], warmup_timeout)
+        print("The untimed chart warm-up completed", flush=True)
         summary = []
         for workers in dict.fromkeys(args.concurrency):
             started = time.perf_counter()

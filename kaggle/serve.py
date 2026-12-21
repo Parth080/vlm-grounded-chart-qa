@@ -189,7 +189,16 @@ def benchmark(engine: str, version: str, cuda: str, driver: str, uv: str, inputs
             command = server_command(engine, config, engine_version=version)
             command[0] = str(python.with_name(engine))
             if engine == "sglang":
-                command = [str(python), "-m", "sglang.launch_server", "--model-path", *command[2:]]
+                command = [
+                    str(python),
+                    "-m",
+                    "sglang.launch_server",
+                    "--model-path",
+                    *command[2:],
+                    "--skip-server-warmup",
+                    "--sampling-backend",
+                    "pytorch",
+                ]
             client_model = (
                 ADAPTER_NAME if engine == "vllm" else f"{config['model']['id']}:{ADAPTER_NAME}"
             )
@@ -212,6 +221,7 @@ def benchmark(engine: str, version: str, cuda: str, driver: str, uv: str, inputs
                 try:
                     wait_for_server(process, timeout=180)
                     run.data.update(startup_seconds=time.monotonic() - start, phase="requests")
+                    print(f"{engine} is ready for chart requests", flush=True)
                     subprocess.run(
                         [
                             sys.executable,
@@ -226,9 +236,11 @@ def benchmark(engine: str, version: str, cuda: str, driver: str, uv: str, inputs
                             "1",
                             "--timeout",
                             "60",
+                            "--warmup-timeout",
+                            "240" if engine == "sglang" else "60",
                         ],
                         check=True,
-                        timeout=360,
+                        timeout=480 if engine == "sglang" else 360,
                     )
                 finally:
                     if process.poll() is None:
