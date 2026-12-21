@@ -112,7 +112,16 @@ def fetch_inputs() -> None:
 
 
 def install(uv: str, root: Path, engine: str, version: str, cuda: str, log) -> Path:
-    subprocess.run([uv, "venv", "--python", sys.executable, str(root)], check=True, timeout=90)
+    env = {key: value for key, value in os.environ.items() if key != "UV_SYSTEM_PYTHON"}
+    # SGLang's outlines-core dependency publishes Linux wheels through Python 3.12.
+    subprocess.run(
+        [uv, "venv", "--python", "3.12", str(root)],
+        env=env,
+        stdout=log,
+        stderr=subprocess.STDOUT,
+        check=True,
+        timeout=180,
+    )
     python = root / "bin/python"
     subprocess.run(
         [
@@ -125,7 +134,7 @@ def install(uv: str, root: Path, engine: str, version: str, cuda: str, log) -> P
             cuda,
             f"{engine}=={version}",
         ],
-        env={**os.environ, "UV_NO_CACHE": "1"},
+        env={**env, "UV_NO_CACHE": "1"},
         stdout=log,
         stderr=subprocess.STDOUT,
         check=True,
@@ -156,6 +165,7 @@ def benchmark(engine: str, version: str, cuda: str, driver: str, uv: str, inputs
             run.data["phase"] = "install"
             with (run.dir / "install.log").open("w") as log:
                 python = install(uv, Path(root), engine, version, cuda, log)
+            print(f"Installed {engine} {version}", flush=True)
             run.data["phase"] = "input verification"
             inputs.result(timeout=300)
             command = server_command(engine, config)
@@ -237,7 +247,7 @@ def main() -> None:
     print(f"Using one {name} with driver {driver}", flush=True)
     major = int(driver.split(".")[0])
     versions = (
-        [("vllm", "0.35.0", "cu130"), ("sglang", "1.0.0", "cu130")]
+        [("vllm", "0.34.0", "cu130"), ("sglang", "1.0.0", "cu130")]
         if major >= 580
         else [("vllm", "0.32.0", "cu129"), ("sglang", "0.5.10", "cu129")]
         if major >= 575
