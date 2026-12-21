@@ -3,25 +3,23 @@
 from __future__ import annotations
 
 import os
+import shutil
 import signal
 import subprocess
 import sys
 import threading
 import time
 from pathlib import Path
-from urllib.error import URLError
-from urllib.request import urlopen
 
 import modal
+
+from groundedqa.serving import ADAPTER_NAME, server_command, wait_for_server
 
 APP = "vlm-grounded-chart-qa"
 ROOT = Path(__file__).resolve().parent
 REPO = Path("/root/repo")
 VOLUME = Path("/vol")
-PORT = "30000"
-ADAPTER_NAME = "chart-adapter"
 IMAGES = {"vllm": "vllm/vllm-openai:v0.35.0", "sglang": "lmsysorg/sglang:v1.0.0"}
-ENGINE_BIN = {"vllm": Path("/opt/venv/bin"), "sglang": Path("/opt/sglang/bin")}
 ENGINE = os.environ.get("GROUNDEDQA_SERVE_ENGINE", "vllm")
 
 if modal.is_local():
@@ -58,76 +56,6 @@ image = (
 )
 
 
-def server_command(engine: str, config: dict) -> list[str]:
-    model = config["model"]
-    common = [
-        "--revision",
-        model["revision"],
-        "--host",
-        "127.0.0.1",
-        "--port",
-        PORT,
-        "--dtype",
-        "float16",
-        "--enable-lora",
-    ]
-    lora = f"{ADAPTER_NAME}={model['adapter']}"
-    if engine == "vllm":
-        return [
-            "vllm",
-            "serve",
-            model["id"],
-            *common,
-            "--lora-modules",
-            lora,
-            "--max-lora-rank",
-            "16",
-            "--max-model-len",
-            "3072",
-            "--max-num-seqs",
-            "4",
-            "--gpu-memory-utilization",
-            "0.85",
-            "--enforce-eager",
-            "--limit-mm-per-prompt",
-            '{"image":1,"video":0}',
-        ]
-    return [
-        "sglang",
-        "serve",
-        model["id"],
-        *common,
-        "--lora-paths",
-        lora,
-        "--max-lora-rank",
-        "16",
-        "--context-length",
-        "3072",
-        "--max-running-requests",
-        "4",
-        "--mem-fraction-static",
-        "0.8",
-        "--disable-cuda-graph",
-        "--attention-backend",
-        "torch_native",
-        "--lora-backend",
-        "torch_native",
-    ]
-
-
-def wait_for_server(process: subprocess.Popen, timeout: float) -> None:
-    end = time.monotonic() + timeout
-    while time.monotonic() < end:
-        if process.poll() is not None:
-            raise RuntimeError(f"server exited with status {process.returncode} before startup")
-        try:
-            with urlopen(f"http://127.0.0.1:{PORT}/health", timeout=2):
-                return
-        except (URLError, TimeoutError):
-            time.sleep(2)
-    raise TimeoutError(f"server did not start within {timeout} seconds")
-
-
 def run_benchmark(engine: str, config_path: str, commit: str) -> None:
     from groundedqa.config import load_config
     from groundedqa.runs import Run, sha256_bytes
@@ -146,16 +74,11 @@ def run_benchmark(engine: str, config_path: str, commit: str) -> None:
         config_sha256=sha256_bytes(raw),
     ) as run:
         cmd = server_command(engine, config)
-        engine_bin = ENGINE_BIN[engine]
-        cmd[0] = str(engine_bin / cmd[0])
-        engine_env = {**os.environ, "PATH": f"{engine_bin}:{os.environ['PATH']}"}
-        run.data["version"] = subprocess.check_output(
-            [str(engine_bin / "python"), "-c", "from importlib.metadata import version; "
-             "import sys; print(version(sys.argv[1]))", engine],
-            text=True,
-            timeout=10,
-            env=engine_env,
-        ).strip()
+        native_command = shutil.which(cmd[0])
+        if not native_command:
+            raise FileNotFoundError(f"{cmd[0]} is not on the registry image PATH")
+        cmd[0] = native_command
+        run.data["version"] = IMAGES[engine].rsplit(":v", 1)[-1]
         client_model = (
             f"{config['model']['id']}:{ADAPTER_NAME}" if engine == "sglang" else ADAPTER_NAME
         )
@@ -163,7 +86,7 @@ def run_benchmark(engine: str, config_path: str, commit: str) -> None:
         run.data["client_model"] = client_model
         with (run.dir / "server.log").open("w") as log:
             server = subprocess.Popen(
-                cmd, stdout=log, stderr=subprocess.STDOUT, start_new_session=True, env=engine_env
+                cmd, stdout=log, stderr=subprocess.STDOUT, start_new_session=True
             )
             stop = threading.Event()
             memory = []
