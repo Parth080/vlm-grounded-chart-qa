@@ -1,0 +1,43 @@
+# Local smoke test of the SFT v3 path on a Mac (MPS, no 4-bit): prompt/v4 targets with chart
+# descriptions and chart-swap probes. Not a training run.
+stage: smoke-sft-v3-local
+
+prompt: prompt/v4
+
+model:
+  id: Qwen/Qwen3-VL-2B-Instruct
+  revision: 89644892e4d85e24eaac8bacfd4f463576704203
+  dtype: float32 # MPS mixed precision is not used here
+  device: mps
+  cache_dir: artifacts/hf_cache
+
+lora:
+  r: 16
+  alpha: 32
+  dropout: 0.05
+
+data:
+  examples: artifacts/data/chartqa/examples.jsonl
+  manifest: data/manifests/chartqa_splits.csv
+  images_root: artifacts/raw/chartqa/ChartQA Dataset
+  split: train
+  chart_summaries: data/charts/chart_summaries.jsonl
+  mix: {n_probes: {chart_swap: 4, absent_year: 2}, n_labeled: 6, n_human: 2, n_unlabeled: 2}
+
+image:
+  max_tokens: 256
+
+train:
+  seed: 13
+  quantize_4bit: false
+  fp16: false
+  max_length: 2048
+  per_device_batch_size: 1
+  grad_accum: 2
+  learning_rate: 1.0e-4
+  scheduler: cosine
+  warmup_ratio: 0.1
+  max_steps: 3
+  logging_steps: 1
+  save_steps: 3
+  output_dir: artifacts/checkpoints/smoke-sft-v3-local

@@ -1,0 +1,31 @@
+# Local smoke test of prompt/v4 evaluation on a Mac: the smoke adapter answers two questions per
+# val slice (including chart swaps and varied written questions); checks that replies starting
+# with a "chart" description are parsed and scored. Not a result.
+stage: smoke-sft-v3-local-eval
+
+prompt: prompt/v4
+
+model:
+  id: Qwen/Qwen3-VL-2B-Instruct
+  revision: 89644892e4d85e24eaac8bacfd4f463576704203
+  dtype: float32
+  device: mps
+  cache_dir: artifacts/hf_cache
+  adapter: artifacts/checkpoints/smoke-sft-v3-local/final_adapter
+
+data:
+  examples: artifacts/data/chartqa/examples.jsonl
+  manifest: data/manifests/chartqa_splits.csv
+  images_root: artifacts/raw/chartqa/ChartQA Dataset
+  split: val
+  per_slice: 2
+
+generation:
+  max_new_tokens: 160
+  batch_size: 4
+
+image:
+  max_tokens: 256
+
+checks:
+  blank_image: 0
