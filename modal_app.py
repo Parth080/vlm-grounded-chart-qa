@@ -29,7 +29,9 @@ import shutil
 import subprocess
 import sys
 import threading
+from collections.abc import Callable
 from pathlib import Path
+from uuid import uuid4
 
 import modal
 
@@ -104,28 +106,49 @@ def _sh(*args: str) -> None:
     subprocess.run(args, check=True, cwd=REPO)
 
 
+def _run_commands(
+    commands: list[list[str]], progress: Path, commit_volume: Callable[[], None]
+) -> None:
+    completed = int(progress.read_text()) if progress.is_file() else 0
+    progress.parent.mkdir(parents=True, exist_ok=True)
+    for number, command in enumerate(commands, start=1):
+        if number <= completed:
+            print(f"Skipping completed command {number}", flush=True)
+            continue
+        _sh(shutil.which("python") or "python", *command)
+        temporary = progress.with_suffix(".tmp")
+        temporary.write_text(str(number))
+        temporary.replace(progress)
+        commit_volume()
+
+
 @app.function(
     image=image, volumes={VOL: volume}, gpu=GPU, cpu=2.0, memory=16384, timeout=GPU_TIMEOUT
 )
-def t4_job(commands_json: str, commit: str) -> None:
+def t4_job(commands_json: str, commit: str, job_id: str) -> None:
     """One T4: run project scripts in order; the Volume is committed every 2 minutes and at exit."""
     _setup(commit)
     if not (Path(VOL) / "data/chartqa/examples.jsonl").is_file():
         raise SystemExit("data missing in the Volume: run --action upload first")
     _sh("nvidia-smi", "--query-gpu=name,memory.total,driver_version", "--format=csv")
     stop = threading.Event()
+    commit_lock = threading.Lock()
+
+    def commit_volume() -> None:
+        with commit_lock:
+            volume.commit()
 
     def commit_periodically() -> None:
         while not stop.wait(120):  # a preempted container loses at most ~2 minutes
-            volume.commit()
+            commit_volume()
 
     threading.Thread(target=commit_periodically, daemon=True).start()
+    progress = Path(VOL) / "artifacts" / "modal-jobs" / f"{job_id}.txt"
     try:
-        for command in json.loads(commands_json):
-            _sh(shutil.which("python") or "python", *command)
+        _run_commands(json.loads(commands_json), progress, commit_volume)
     finally:
         stop.set()
-        volume.commit()
+        commit_volume()
 
 
 LOCAL_EXAMPLES = HERE / "artifacts/data/chartqa/examples.jsonl"
@@ -161,6 +184,6 @@ def main(action: str, commands: str = "", hours: float = 0.0) -> None:
         budget = subprocess.run([sys.executable, budget_script, "check", "--job-hours", str(hours)])
         if budget.returncode != 0:
             raise SystemExit("launch refused by the budget check")
-        t4_job.remote(commands, commit)
+        t4_job.remote(commands, commit, uuid4().hex)
     else:
         raise SystemExit(f"unknown action {action!r}; use upload, upload-examples or run")
