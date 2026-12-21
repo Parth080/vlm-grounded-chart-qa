@@ -1,0 +1,31 @@
+# The sft-v4 adapter on ChartQAPro (Masry et al., 2025; MIT): 299 human-written unanswerable
+# questions and 150 answerable ones, on other people's charts, never trained on. This is the
+# outside check that abstention carries beyond the questions this project wrote, and the baseline
+# SFT v4 must beat. Frozen evaluation settings.
+stage: sft-v4-chartqapro
+
+prompt: prompt/v5 # must match the prompt the adapter was trained with
+
+model:
+  id: Qwen/Qwen3-VL-2B-Instruct
+  revision: 89644892e4d85e24eaac8bacfd4f463576704203
+  dtype: float16
+  device: cuda:0
+  adapter: ${DATA_DIR}/artifacts/checkpoints/sft-v4/final_adapter
+
+data:
+  examples: ${DATA_DIR}/data/chartqapro/examples.jsonl
+  manifest: data/manifests/chartqapro_splits.csv
+  images_root: ${DATA_DIR}/raw/chartqapro
+  split: test
+  per_slice: null
+
+generation:
+  max_new_tokens: 384
+  batch_size: 8
+
+image:
+  max_tokens: 1280 # ChartQAPro has dashboards and infographics; cap the largest images
+
+checks:
+  blank_image: 5
