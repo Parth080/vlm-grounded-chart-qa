@@ -119,8 +119,15 @@ def describe(
 
 
 def _year_range(labels: Sequence[str]) -> str:
-    years = sorted(_year(x) for x in labels)
-    return f"{years[0]}-{years[-1]}" if years[0] != years[-1] else str(years[0])
+    """A range only when every year in it is shown; otherwise the years, or a flagged range."""
+    years = sorted({_year(x) for x in labels})
+    if len(years) == 1:
+        return str(years[0])
+    if years[-1] - years[0] + 1 == len(years):
+        return f"{years[0]}-{years[-1]}"
+    if len(years) <= 6:
+        return ", ".join(map(str, years))
+    return f"{years[0]}-{years[-1]} ({len(years)} years, not every year)"
 
 
 def load_summaries(path) -> dict[str, str]:

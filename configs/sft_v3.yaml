@@ -1,0 +1,58 @@
+# SFT v3: "look first" replies (prompt/v4: the reply starts with what the chart shows) and
+# chart-swap probes (probes/v4: a real question paired with a look-alike chart that lacks the
+# answer), so the decision to abstain depends on the chart, not the wording. absent_currency and
+# the varied written questions stay held out. Trained from the base model.
+stage: sft-v3
+
+prompt: prompt/v4
+
+model:
+  id: Qwen/Qwen3-VL-2B-Instruct
+  revision: 89644892e4d85e24eaac8bacfd4f463576704203
+  dtype: float16
+  device: cuda:0
+
+lora:
+  r: 16
+  alpha: 32
+  dropout: 0.05
+
+data:
+  examples: ${DATA_DIR}/data/chartqa/examples.jsonl
+  manifest: data/manifests/chartqa_splits.csv
+  images_root: ${DATA_DIR}/raw/chartqa/ChartQA Dataset
+  split: train
+  chart_summaries: data/charts/chart_summaries.jsonl # targets start with these descriptions
+  # About 9,000 examples: 2,600 probes, 1,000 of them chart swaps, whose answerable twins (the
+  # same question on its own chart) join the evidence-labeled examples; 2,400 human-written and
+  # 1,400 other machine questions. Template probe types are trimmed to make room.
+  mix:
+    n_probes:
+      absent_year: 450
+      absent_country: 350
+      absent_granularity: 400
+      absent_metric: 400
+      chart_swap: 1000
+    n_labeled: 2400
+    n_human: 2400
+    n_unlabeled: 1400
+
+image:
+  max_tokens: null # same image size as evaluation
+
+train:
+  seed: 13
+  quantize_4bit: true
+  fp16: true
+  optim: paged_adamw_8bit
+  mask_unlabeled_evidence: true
+  max_length: 2048
+  per_device_batch_size: 2
+  grad_accum: 8 # 16 examples per optimizer step, 500 steps
+  learning_rate: 2.0e-4
+  scheduler: cosine
+  warmup_ratio: 0.05
+  epochs: 1
+  logging_steps: 10
+  save_steps: 50 # about every 15 minutes on a T4
+  output_dir: ${DATA_DIR}/artifacts/checkpoints/sft-v3

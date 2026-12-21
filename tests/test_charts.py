@@ -27,20 +27,20 @@ def test_describe_statista_years_and_series():
     header = ["Characteristic", "0-14 years", "15-64 years"]
     rows = [["2019", "14", "66"], ["2010*", "15", "67"]]
     text = describe(header, rows, ann(y_label="Share of total population"), "statista")
-    assert text == "Share of total population; 2010-2019; series: 0-14 years, 15-64 years"
+    assert text == "Share of total population; 2010, 2019; series: 0-14 years, 15-64 years"
 
 
 def test_describe_labels_are_shortened_and_year_columns_become_a_range():
     rows = [[c, "1"] for c in ["A", "B", "C", "D", "E"]]
     header = ["Country", "1990", "1995", "2000"]
     text = describe(header, rows, ann(title="Poverty rate"), "oecd")
-    assert text == "Poverty rate; A, B, C, ... (5 in all); 1990-2000"
+    assert text == "Poverty rate; A, B, C, ... (5 in all); 1990, 1995, 2000"
 
 
 def test_describe_pew_uses_axis_labels_and_legend():
     a = ann(title="Views of China", x_values=["2005", "2015"], legend=["Favorable", "Unfavorable"])
     text = describe(["x", "y"], [["garbled", "1"]], a, "pew")
-    assert text == "Views of China; 2005-2015; series: Favorable, Unfavorable"
+    assert text == "Views of China; 2005, 2015; series: Favorable, Unfavorable"
 
 
 def test_year_axis():
@@ -102,5 +102,13 @@ def test_chart_swap_label_category_rejects_shared_words():
 
 def test_short_years_and_placeholder_labels():
     rows = [["'20", "5"], ["'98", "4"]]
-    assert describe(["Characteristic", "Characteristic.1"], rows, None, "statista") == "1998-2020"
+    assert describe(["Characteristic", "Characteristic.1"], rows, None, "statista") == "1998, 2020"
     assert is_year_axis(["'19", "'20*"])
+
+
+def test_year_gaps_are_not_hidden_by_a_range():
+    rows = lambda ys: [[str(y), "1"] for y in ys]  # noqa: E731
+    assert describe(["c", "v"], rows([2017, 2020, 2025]), None, "statista") == "v; 2017, 2020, 2025"
+    many = [1985, 2000, 2004, 2013, 2014, 2015, 2016]
+    expected = "v; 1985-2016 (7 years, not every year)"
+    assert describe(["c", "v"], rows(many), None, "statista") == expected

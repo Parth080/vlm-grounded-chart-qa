@@ -1,0 +1,30 @@
+# The sft-v2 adapter on the validation slices added with probes/v4 (chart swaps, varied written
+# questions), so it can be compared with sft-v3 on the same questions.
+stage: sft-v2-val-new-slices
+
+prompt: prompt/v3 # must match the prompt the adapter was trained with
+
+model:
+  id: Qwen/Qwen3-VL-2B-Instruct
+  revision: 89644892e4d85e24eaac8bacfd4f463576704203
+  dtype: float16
+  device: cuda:0
+  adapter: ${DATA_DIR}/artifacts/checkpoints/sft-v2/final_adapter
+
+data:
+  examples: ${DATA_DIR}/data/chartqa/examples.jsonl
+  manifest: data/manifests/chartqa_splits.csv
+  images_root: ${DATA_DIR}/raw/chartqa/ChartQA Dataset
+  split: val
+  per_slice: 50
+  probe_categories: [chart_swap, varied_heldout]
+
+generation:
+  max_new_tokens: 384
+  batch_size: 8
+
+image:
+  max_tokens: null
+
+checks:
+  blank_image: 5
