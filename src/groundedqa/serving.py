@@ -2,13 +2,52 @@
 
 from __future__ import annotations
 
+import json
+import re
+import struct
 import subprocess
 import time
+from pathlib import Path
 from urllib.error import URLError
 from urllib.request import urlopen
 
 PORT = "30000"
 ADAPTER_NAME = "chart-adapter"
+
+
+def sglang_adapter(adapter: Path, destination: Path) -> Path:
+    """List the stored language projections explicitly for SGLang's LoRA loader."""
+    config = json.loads((adapter / "adapter_config.json").read_text())
+    targets = config["target_modules"]
+    if not isinstance(targets, str) or targets in ("all", "all-linear"):
+        return adapter
+    if config["base_model_name_or_path"] != "Qwen/Qwen3-VL-2B-Instruct":
+        raise ValueError("explicit LoRA targets are only verified here for Qwen3-VL-2B")
+
+    weights = adapter / "adapter_model.safetensors"
+    with weights.open("rb") as handle:
+        header_size = struct.unpack("<Q", handle.read(8))[0]
+        tensors = json.loads(handle.read(header_size))
+    tensors.pop("__metadata__", None)
+    if not tensors or config.get("modules_to_save"):
+        raise ValueError("expected a language-only adapter containing LoRA tensors")
+    projections = set()
+    for name in tensors:
+        module, factor, parameter = name.rsplit(".", 2)
+        if (
+            ".language_model.layers." not in module
+            or not re.fullmatch(targets, module)
+            or factor not in ("lora_A", "lora_B")
+            or parameter != "weight"
+        ):
+            raise ValueError(f"unexpected tensor in the SGLang adapter: {name}")
+        projections.add(module.rsplit(".", 1)[-1])
+
+    destination.mkdir()
+    config["target_modules"] = sorted(projections)
+    (destination / "adapter_config.json").write_text(json.dumps(config, indent=2) + "\n")
+    (destination / weights.name).symlink_to(weights.resolve())
+    return destination
 
 
 def server_command(engine: str, config: dict, *, engine_version: str = "1.0.0") -> list[str]:

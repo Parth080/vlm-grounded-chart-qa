@@ -147,7 +147,7 @@ def install(uv: str, root: Path, engine: str, version: str, cuda: str, log) -> P
 def benchmark(engine: str, version: str, cuda: str, driver: str, uv: str, inputs) -> None:
     from groundedqa.config import load_config
     from groundedqa.runs import Run, sha256_bytes
-    from groundedqa.serving import ADAPTER_NAME, server_command, wait_for_server
+    from groundedqa.serving import ADAPTER_NAME, server_command, sglang_adapter, wait_for_server
 
     raw, config = load_config(Path(CONFIG))
     run = Run(
@@ -169,6 +169,9 @@ def benchmark(engine: str, version: str, cuda: str, driver: str, uv: str, inputs
             print(f"Installed {engine} {version}", flush=True)
             run.data["phase"] = "input verification"
             inputs.result(timeout=300)
+            if engine == "sglang":
+                adapter = sglang_adapter(Path(config["model"]["adapter"]), Path(root) / "adapter")
+                config["model"]["adapter"] = str(adapter)
             command = server_command(engine, config, engine_version=version)
             command[0] = str(python.with_name(engine))
             if engine == "sglang":
