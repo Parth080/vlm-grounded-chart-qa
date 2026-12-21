@@ -14,11 +14,15 @@ import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from urllib.error import URLError
+from urllib.request import urlopen
 from zipfile import ZipFile
 
 CODE_ARCHIVE = "__CODE_ARCHIVE__"
 COMMIT = "__COMMIT__"
 HF_REVISION = "__HF_REVISION__"
+INPUT_URL = "__INPUT_URL__"
+INPUT_DIGEST = "__INPUT_DIGEST__"
 REPO = "Parth0124/vlm-grounded-chart-qa"
 WORK = Path("/kaggle/working")
 DATA = Path("/tmp/groundedqa-serving")
@@ -26,8 +30,21 @@ CONFIG = "configs/sft_v2_test.yaml"
 ZIP_DIGEST = "1bf310e5a51101681495c4a24f4f29d22c4f70b52df24e2e4feb0d79cae3c160"
 
 
-def fetch_inputs() -> None:
-    from huggingface_hub import hf_hub_download, snapshot_download
+def fetch_private_inputs(hf_hub_download) -> None:
+    if INPUT_URL.startswith("https://"):
+        archive = DATA / "inputs.zip"
+        try:
+            with urlopen(INPUT_URL, timeout=60) as response, archive.open("wb") as target:
+                shutil.copyfileobj(response, target)
+        except URLError:
+            raise RuntimeError("could not download the expiring private input bundle") from None
+        with archive.open("rb") as source:
+            if hashlib.file_digest(source, "sha256").hexdigest() != INPUT_DIGEST:
+                raise RuntimeError("input bundle digest differs from the pinned source")
+        with ZipFile(archive) as bundle:
+            bundle.extractall(DATA)
+        archive.unlink()
+        return
 
     files = list(Path("/kaggle/input").rglob("hf.env"))
     if len(files) != 1:
@@ -51,6 +68,11 @@ def fetch_inputs() -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.symlink_to(hf_hub_download(REPO, remote, revision=HF_REVISION, token=token))
 
+
+def fetch_inputs() -> None:
+    from huggingface_hub import hf_hub_download, snapshot_download
+
+    fetch_private_inputs(hf_hub_download)
     snapshot_download(
         "Qwen/Qwen3-VL-2B-Instruct",
         revision="89644892e4d85e24eaac8bacfd4f463576704203",
