@@ -27,3 +27,14 @@ kaggle.json
 
 # Data, model weights and results live on Hugging Face, not here (scripts/sync_hf.py).
 data/
+
+# Assistant session exports and transcripts: local only, never pushed.
+.claude/
+.codex/
+CLAUDE.local.md
+*.session.json
+*.session.jsonl
+claude-export*
+codex-export*
+conversation-*.md
+transcript-*.jsonl
