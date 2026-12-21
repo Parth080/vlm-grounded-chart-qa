@@ -27,6 +27,8 @@ from groundedqa.schema import Example
 
 SUMMARY_VERSION = "chart_summary/v1"
 YEAR_LABEL = re.compile(r"^(?:fy\s*)?((?:19|20)\d\d)(?:\s*/\s*\d{2,4})?\s*\**$", re.IGNORECASE)
+SHORT_YEAR = re.compile(r"^[\u2019']\s*(\d\d)\s*\**$")  # Statista's '20 for 2020
+_PLACEHOLDER = re.compile(r"^(characteristic|unnamed)\b", re.IGNORECASE)  # not a real label
 MAX_SUMMARY = 200  # characters; the longest descriptions are long Pew titles
 _STOP = {"in", "of", "the", "and", "a", "an", "to", "for", "by", "on", "at", "per", "as", "from"}
 
@@ -46,9 +48,11 @@ def measure_label(header: Sequence[str], annotation: dict | None, family: str) -
     if family == "statista":
         label = (g.get("y_axis") or {}).get("label") or {}
         text = label.get("text") if isinstance(label, dict) else None
-        if text:
+        if text and not _PLACEHOLDER.match(text):
             return _clean(text)
-        return _clean(header[1]) if len(header) == 2 else ""
+        if len(header) == 2 and not _PLACEHOLDER.match(header[1]):
+            return _clean(header[1])
+        return ""
     title = g.get("title") or {}
     return _clean(title.get("text", "") if isinstance(title, dict) else "")
 
@@ -71,8 +75,19 @@ def series_labels(header: Sequence[str], annotation: dict | None, family: str) -
     return [_clean(h, 40) for h in header[1:]] if len(header) > 2 else []
 
 
+def _year(label: str) -> int | None:
+    m = YEAR_LABEL.match(label)
+    if m:
+        return int(m.group(1))
+    m = SHORT_YEAR.match(label)
+    if m:
+        yy = int(m.group(1))
+        return 2000 + yy if yy < 50 else 1900 + yy
+    return None
+
+
 def is_year_axis(labels: Sequence[str]) -> bool:
-    return len(labels) >= 2 and all(YEAR_LABEL.match(x) for x in labels)
+    return len(labels) >= 2 and all(_year(x) is not None for x in labels)
 
 
 def _list(labels: Sequence[str]) -> str:
@@ -104,8 +119,17 @@ def describe(
 
 
 def _year_range(labels: Sequence[str]) -> str:
-    years = sorted(int(YEAR_LABEL.match(x).group(1)) for x in labels)
+    years = sorted(_year(x) for x in labels)
     return f"{years[0]}-{years[-1]}" if years[0] != years[-1] else str(years[0])
+
+
+def load_summaries(path) -> dict[str, str]:
+    """Chart descriptions by chart ID, from data/charts/chart_summaries.jsonl."""
+    import json
+    from pathlib import Path
+
+    with Path(path).open(encoding="utf-8") as f:
+        return {row["source_id"]: row["summary"] for row in map(json.loads, f)}
 
 
 @dataclass(frozen=True)

@@ -93,6 +93,7 @@ class Collator:
     img_kwargs: dict
     prompt: str = PROMPT_VERSION
     mask_unlabeled_evidence: bool = True
+    summaries: dict[str, str] | None = None  # chart descriptions, for prompt/v4 targets
 
     def __call__(self, batch: list[Example]) -> dict:
         import torch
@@ -109,6 +110,7 @@ class Collator:
                         self.img_kwargs,
                         self.prompt,
                         self.mask_unlabeled_evidence,
+                        chart=self.summaries[ex.source_id] if self.summaries else None,
                     )
                 )
         width = max(len(e.input_ids) for e in encs)

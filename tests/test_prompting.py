@@ -164,3 +164,33 @@ def test_labeled_answers_and_abstentions_stay_fully_supervised(processor, chart,
     ex = example(answerable=answerable)  # the answerable default carries an evidence label
     masked = encode(processor, ex, chart, 4096, prompt="prompt/v3", mask_unlabeled_evidence=True)
     assert _supervised_text(processor, masked) == target_text(ex) + "<|im_end|>"
+
+
+SUMMARY = "Revenue in million U.S. dollars; 2015-2020"
+
+
+@pytest.mark.parametrize("answerable", [True, False])
+def test_v4_reply_starts_with_the_chart_and_is_supervised(processor, chart, answerable):
+    ex = example(answerable=answerable)
+    enc = encode(processor, ex, chart, 4096, prompt="prompt/v4", chart=SUMMARY)
+    text = _supervised_text(processor, enc)
+    assert text == target_text(ex, SUMMARY) + "<|im_end|>"
+    assert text.startswith('{"chart": "Revenue in million U.S. dollars; 2015-2020", "answer": ')
+    p = parse_output(target_text(ex, SUMMARY))
+    assert p.parse_ok and p.abstain is (not answerable)
+
+
+def test_v4_masks_unlabeled_evidence_but_keeps_the_chart(processor, chart):
+    ex = example(evidence=())
+    masked = encode(
+        processor, ex, chart, 4096, prompt="prompt/v4", mask_unlabeled_evidence=True, chart=SUMMARY
+    )
+    text = _supervised_text(processor, masked)
+    assert SUMMARY in text and "[]" not in text and '"answer": "42.3"' in text
+
+
+def test_v4_needs_a_chart_and_v3_refuses_one(processor, chart):
+    with pytest.raises(ValueError):
+        encode(processor, example(), chart, 4096, prompt="prompt/v4")
+    with pytest.raises(ValueError):
+        encode(processor, example(), chart, 4096, prompt="prompt/v3", chart=SUMMARY)

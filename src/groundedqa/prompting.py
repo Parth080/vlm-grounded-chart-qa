@@ -58,7 +58,30 @@ INSTRUCTION_V3 = (
     "Question: "
 )
 
-PROMPTS = {"prompt/v1": INSTRUCTION_V1, "prompt/v2": INSTRUCTION_V2, "prompt/v3": INSTRUCTION_V3}
+# v4 ("look first") asks the model to state what the chart shows before it answers, so the
+# decision to answer or abstain is a comparison between the question and its own description.
+INSTRUCTION_V4 = (
+    "Answer the question using only the chart. Reply with a single JSON object on one line, with "
+    "exactly four keys and nothing else.\n"
+    '"chart": first, what the chart shows: its measure and unit (or title), its categories or '
+    "years, and its series if there are several.\n"
+    + _FIELDS
+    + "Example for an imaginary chart of yearly sales: "
+    '{"chart": "Sales in million U.S. dollars; 2012-2018", "answer": "8.4", "abstain": false, '
+    '"evidence": [{"series": "", "category": "2016", "value": "8.4"}]}\n'
+    "Example for the same chart when asked about 2021: "
+    '{"chart": "Sales in million U.S. dollars; 2012-2018", "answer": null, "abstain": true, '
+    '"evidence": []}\n'
+    "Question: "
+)
+
+PROMPTS = {
+    "prompt/v1": INSTRUCTION_V1,
+    "prompt/v2": INSTRUCTION_V2,
+    "prompt/v3": INSTRUCTION_V3,
+    "prompt/v4": INSTRUCTION_V4,
+}
+CHART_PROMPTS = {"prompt/v4"}  # replies start with a "chart" description
 PROMPT_VERSION = "prompt/v3"  # chosen on validation; every config also names its prompt
 
 
@@ -69,12 +92,15 @@ def user_message(question: str, prompt: str = PROMPT_VERSION) -> dict:
     }
 
 
-def target_text(ex: Example) -> str:
-    """The reply the model is trained to give for an example."""
+def target_text(ex: Example, chart: str | None = None) -> str:
+    """The reply the model is trained to give for an example; with `chart` (prompt/v4), the
+    reply starts with that description of the chart."""
+    head = {} if chart is None else {"chart": chart}
     if not ex.answerable:
-        reply = {"answer": None, "abstain": True, "evidence": []}
+        reply = {**head, "answer": None, "abstain": True, "evidence": []}
     else:
         reply = {
+            **head,
             "answer": ex.answers[0],
             "abstain": False,
             "evidence": [
@@ -85,12 +111,16 @@ def target_text(ex: Example) -> str:
 
 
 def messages(
-    ex: Example, with_target: bool, prompt: str = PROMPT_VERSION, reply: str | None = None
+    ex: Example,
+    with_target: bool,
+    prompt: str = PROMPT_VERSION,
+    reply: str | None = None,
+    chart: str | None = None,
 ) -> list[dict]:
     """The chat for an example; with `with_target`, the reply is `reply` or the training target."""
     msgs = [user_message(ex.question, prompt)]
     if with_target:
-        text = target_text(ex) if reply is None else reply
+        text = target_text(ex, chart) if reply is None else reply
         msgs.append({"role": "assistant", "content": [{"type": "text", "text": text}]})
     return msgs
 
@@ -141,6 +171,7 @@ def encode(
     prompt: str = PROMPT_VERSION,
     mask_unlabeled_evidence: bool = False,
     reply: str | None = None,
+    chart: str | None = None,
 ) -> Encoded:
     """Tokenize prompt + target; labels are IGNORE_INDEX everywhere except the reply.
 
@@ -150,10 +181,14 @@ def encode(
     evidence must be empty) are supervised in full.
 
     `reply` replaces the training target with any reply text (DPO's chosen and rejected replies);
-    it is supervised in full.
+    it is supervised in full. `chart` is the chart description a prompt/v4 target starts with.
     """
+    if reply is None and (prompt in CHART_PROMPTS) != (chart is not None):
+        raise ValueError(f"{ex.example_id}: {prompt} targets need a chart description iff v4")
     img_kwargs = img_kwargs or {}
-    full_text = processor.apply_chat_template(messages(ex, True, prompt, reply), tokenize=False)
+    full_text = processor.apply_chat_template(
+        messages(ex, True, prompt, reply, chart), tokenize=False
+    )
     prompt_text = processor.apply_chat_template(
         messages(ex, False, prompt), tokenize=False, add_generation_prompt=True
     )
@@ -183,7 +218,12 @@ def encode(
         raise ValueError(f"{ex.example_id}: reply is missing its end-of-turn token")
     if reply is None and mask_unlabeled_evidence and ex.answerable and not ex.evidence:
         _mask_evidence(
-            processor.tokenizer, ex, ids[len(prompt_ids) : reply_end - 1], labels, len(prompt_ids)
+            processor.tokenizer,
+            ex,
+            ids[len(prompt_ids) : reply_end - 1],
+            labels,
+            len(prompt_ids),
+            chart,
         )
 
     return Encoded(
@@ -198,9 +238,11 @@ def encode(
     )
 
 
-def _mask_evidence(tokenizer, ex: Example, reply_ids: list[int], labels: list[int], offset: int):
+def _mask_evidence(
+    tokenizer, ex: Example, reply_ids: list[int], labels: list[int], offset: int, chart=None
+):
     """Set labels to IGNORE_INDEX for the tokens that spell the reply's evidence list."""
-    target = target_text(ex)
+    target = target_text(ex, chart)
     enc = tokenizer(target, add_special_tokens=False, return_offsets_mapping=True)
     if enc["input_ids"] != reply_ids:
         raise ValueError(f"{ex.example_id}: reply tokens differ from the target's own tokens")

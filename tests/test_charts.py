@@ -98,3 +98,9 @@ def test_chart_swap_label_category_rejects_shared_words():
         "q1", "a", "How many used the internet for banking?", "Used the internet for banking"
     )
     assert make_chart_swaps([p], charts) == []
+
+
+def test_short_years_and_placeholder_labels():
+    rows = [["'20", "5"], ["'98", "4"]]
+    assert describe(["Characteristic", "Characteristic.1"], rows, None, "statista") == "1998-2020"
+    assert is_year_axis(["'19", "'20*"])
