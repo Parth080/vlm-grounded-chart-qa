@@ -51,7 +51,7 @@ uv sync
 uv run pytest
 ```
 
-Install model dependencies with `uv sync --extra train`. Access to the private Hugging Face repository is required to reproduce the selected-checkpoint evaluation.
+Install model dependencies with `uv sync --extra train`. Reproducing the selected-checkpoint evaluation requires approved access to the gated Hugging Face repository.
 
 ## Repository guide
 
@@ -67,7 +67,7 @@ Some model-specific tests require the pinned processor or training dependencies 
 
 ## Data and model artifacts
 
-GitHub hosts the source and the aggregate results in this README. The [private Hugging Face repository](https://huggingface.co/Parth0124/vlm-grounded-chart-qa) holds adapters, generated data, run artifacts, and the [full evaluation report](https://huggingface.co/Parth0124/vlm-grounded-chart-qa/blob/main/reports/final/REPORT.md).
+GitHub hosts the source and the aggregate results in this README. The [gated Hugging Face repository](https://huggingface.co/Parth0124/vlm-grounded-chart-qa) holds adapters, generated data, run artifacts, and the [full evaluation report](https://huggingface.co/Parth0124/vlm-grounded-chart-qa/blob/main/reports/final/REPORT.md). Request access on the model page for the owner's approval.
 
 | Training method | Checkpoint |
 | --- | --- |

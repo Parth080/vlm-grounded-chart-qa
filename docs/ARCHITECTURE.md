@@ -62,7 +62,7 @@ The [streaming client](../scripts/benchmark_serving.py) measures request latency
 
 ## Reproduction entry points
 
-Install the project dependencies as described in the [README](../README.md#setup). Use the [private artifact repository](https://huggingface.co/Parth0124/vlm-grounded-chart-qa) for the selected checkpoint, reviewed probe files, and original run manifests. Obtain source chart images from their upstream releases. Set `DATA_DIR` and place the inputs at the paths in the chosen configuration.
+Install the project dependencies as described in the [README](../README.md#setup). Request access to the [gated artifact repository](https://huggingface.co/Parth0124/vlm-grounded-chart-qa) for the selected checkpoint, reviewed probe files, and original run manifests. Obtain source chart images from their upstream releases. Set `DATA_DIR` and place the inputs at the paths in the chosen configuration.
 
 | Task | Entry point |
 | --- | --- |
