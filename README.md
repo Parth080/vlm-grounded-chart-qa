@@ -1,6 +1,41 @@
 # Grounded Chart QA
 
-A study of question answering over chart images with **Qwen3-VL-2B-Instruct**. The model returns an answer with the chart values it cites, or abstains when the chart cannot support an answer. The project covers QLoRA fine-tuning, held-out evaluation, and serving on a single NVIDIA T4.
+Can a small vision-language model tell you when a chart *cannot* answer your question?
+
+This study fine-tunes **Qwen3-VL-2B-Instruct** to answer questions about chart images, cite the values it read, and abstain when the chart does not support an answer. It covers QLoRA fine-tuning, held-out and external evaluation, and serving on a single NVIDIA T4.
+
+## The main finding
+
+Teaching a model to refuse is easy. Teaching it to refuse *for the right reason* is not.
+
+The selected checkpoint declines **991 of 994 (99.7%)** templated unanswerable questions — the kind built by swapping a year, place, or measure in an answerable question. On questions written to ask for genuinely absent information in varied ways, the same checkpoint still answers **165 of 170 (97.1%)** of them.
+
+A text-only classifier explains the gap: with no chart at all, it recognises **393 of 438** missing-granularity probes and **351 of 464** missing-year probes from wording alone. A high refusal rate on templated probes is therefore weak evidence that a model is reading the chart. Three later recipes attacked this directly — chart descriptions, chart swaps, and explicit answerability checks — and each traded accuracy or false refusals for partial gains. Details are in [checkpoint selection](#experiments-behind-the-checkpoint-selection).
+
+## What a reply looks like
+
+The model returns one JSON object: a short answer, an abstention flag, and the chart values it used. These four cases are from the final test run.
+
+```jsonc
+// Supported answer — the value is read off the chart and cited.
+"What is the value of Slovenia in the graph?"
+{"answer": "1", "abstain": false,
+ "evidence": [{"series": "", "category": "Slovenia", "value": "1"}]}
+
+// Correct refusal — the chart shows units sold, not revenue.
+"How much revenue did these units bring in 2019?"
+{"answer": null, "abstain": true, "evidence": []}
+
+// Unsupported answer — a cause is not on the chart, but it answered anyway,
+// and cited an unrelated value. This is the dominant remaining failure.
+"Why did retail sales drop in April 2020?"
+{"answer": "Coronavirus (COVID-19)", "abstain": false,
+ "evidence": [{"series": "", "category": "Apr '20", "value": "6.27"}]}
+
+// Wrong refusal — answerable, but declined.
+"What company has the highest annual income from sponsorship deals?"
+{"answer": null, "abstain": true, "evidence": []}
+```
 
 The [methodology](docs/ARCHITECTURE.md) covers leakage checks, evidence labels, training recipes, scoring, and benchmark controls.
 
@@ -31,7 +66,7 @@ Answer accuracy uses the ChartQA relaxed scoring rule. The matched ChartQA probe
 | Question twins and an explicit answerability check | Unsupported answers on varied validation questions fell from 45/50 to 29/50. Accuracy fell from 75/100 to 70/100, wording-test false refusals rose from 13/382 to 30/382, and ChartQAPro unsupported answers rose from 250/299 to 255/299. |
 | DPO | On shared validation questions, accuracy stayed at 75/100 and unsupported answers on held-out currency probes rose from 18/32 to 25/32. The DPO checkpoint is available for comparison. |
 
-A text-only classifier flagged 393 of 438 missing-granularity probes and 351 of 464 missing-year probes for the initial training mix. This shows why high refusal rates on templated probes alone are weak evidence of chart grounding.
+Each recipe above was judged against the varied held-out and external slices, not against templated refusal rates, because the shortcut classifier showed those rates are recoverable from wording alone.
 
 ### Serving on one NVIDIA T4
 
@@ -75,4 +110,10 @@ GitHub hosts the source and the aggregate results in this README. The [gated Hug
 | DPO | [DPO](https://huggingface.co/Parth0124/vlm-grounded-chart-qa/tree/main/adapters/dpo), evaluated on validation |
 | GRPO | No checkpoint available |
 
-Upstream sources are [ChartQA](https://huggingface.co/datasets/ahmed-masry/ChartQA), [ChartQAPro](https://huggingface.co/datasets/ahmed-masry/ChartQAPro), and [Qwen3-VL-2B-Instruct](https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct).
+## References
+
+Upstream sources, used under their own licences:
+
+- Masry et al., *ChartQA: A Benchmark for Question Answering about Charts with Visual and Logical Reasoning*, ACL Findings 2022 — [dataset](https://huggingface.co/datasets/ahmed-masry/ChartQA) (GPL-3.0). Source of the charts, questions, and reference answers.
+- Masry et al., *ChartQAPro: A More Diverse and Challenging Benchmark for Chart Question Answering*, ACL Findings 2025 — [dataset](https://huggingface.co/datasets/ahmed-masry/ChartQAPro) (MIT). Used only for external evaluation, never for training.
+- Qwen team, [Qwen3-VL-2B-Instruct](https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct). The pinned base model.
