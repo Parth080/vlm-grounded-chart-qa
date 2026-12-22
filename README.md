@@ -10,7 +10,7 @@ Teaching a model to refuse is easy. Teaching it to refuse *for the right reason*
 
 The selected checkpoint declines **991 of 994 (99.7%)** templated unanswerable questions — the kind built by swapping a year, place, or measure in an answerable question. On questions written to ask for genuinely absent information in varied ways, the same checkpoint still answers **165 of 170 (97.1%)** of them.
 
-A text-only classifier explains the gap: with no chart at all, it recognises **393 of 438** missing-granularity probes and **351 of 464** missing-year probes from wording alone. A high refusal rate on templated probes is therefore weak evidence that a model is reading the chart. Three later recipes attacked this directly — chart descriptions, chart swaps, and explicit answerability checks — and each traded accuracy or false refusals for partial gains. Details are in [checkpoint selection](#experiments-behind-the-checkpoint-selection).
+A text-only classifier explains the gap: fitted on the training mix and shown no chart at all, it recognises **393 of 438** missing-granularity probes and **351 of 464** missing-year probes from wording alone. A high refusal rate on templated probes is therefore weak evidence that a model is reading the chart. Two later recipes attacked this directly — one adding chart descriptions and chart swaps, one adding question twins and an explicit answerability check — and each traded accuracy or false refusals for partial gains. Details are in [checkpoint selection](#experiments-behind-the-checkpoint-selection).
 
 ## What a reply looks like
 
