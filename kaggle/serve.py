@@ -58,10 +58,17 @@ def fetch_private_inputs(hf_hub_download) -> None:
     if not token:
         raise RuntimeError("the attached Hugging Face credential file has no token")
 
+    from huggingface_hub import HfApi
+
+    has_named_adapter = HfApi().file_exists(
+        REPO, "adapters/sft/adapter_config.json", revision=HF_REVISION, token=token
+    )
+    adapter_folder = "sft" if has_named_adapter else "sft-v2"
+    local_adapter = "artifacts/checkpoints/sft-v2/final_adapter"
     private_inputs = {
         "data/serving/chartqa-smoke-v1.jsonl": "data/chartqa/examples.jsonl",
         **{
-            f"adapters/sft-v2/{name}": f"artifacts/checkpoints/sft-v2/final_adapter/{name}"
+            f"adapters/{adapter_folder}/{name}": f"{local_adapter}/{name}"
             for name in ("adapter_config.json", "adapter_model.safetensors")
         },
     }

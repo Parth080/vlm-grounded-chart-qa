@@ -13,7 +13,7 @@ Uploads:
     reviews/         manual review records (from data/reviews/)
     runs/<run_id>/   every run in artifacts/runs with a status in --notes
     runs/INDEX.md    run status table
-    adapters/<stage>/ adapters from runs whose status is `result`
+    adapters/{sft,dpo,grpo}/ one selected run per category, marked with `publish_as` in --notes
 
 Remote files under data/, reviews/ and runs/ that no longer exist locally are removed. A run
 without a status note stops the sync, so nothing is uploaded unlabeled. Files are checked for
@@ -34,11 +34,28 @@ from groundedqa.hf_export import export_data
 
 STAGING = Path("artifacts/hf_repo")
 FORBIDDEN = re.compile(r"KGAT_[A-Za-z0-9]+|hf_[A-Za-z0-9]{20,}|/Users/[^/\s\"']+")
+ADAPTER_CATEGORIES = {"sft", "dpo", "grpo"}
 
 
 def build(runs_dir: Path, notes_path: Path, card_path: Path) -> list[str]:
     card = card_path.read_bytes()
     notes = yaml.safe_load(notes_path.read_text()) or {}
+    runs = sorted(p.name for p in runs_dir.iterdir() if (p / "run.json").is_file())
+    missing = [r for r in runs if r not in notes]
+    if missing:
+        raise SystemExit(f"runs without a status in {notes_path}: {missing}")
+
+    adapters: dict[str, str] = {}
+    for run_id in runs:
+        note = notes[run_id]
+        category = note.get("publish_as")
+        if category is None:
+            continue
+        if category not in ADAPTER_CATEGORIES or category in adapters:
+            raise SystemExit(f"invalid or duplicate adapter category for {run_id}: {category}")
+        if note["status"] != "result" or not (runs_dir / run_id / "adapter").is_dir():
+            raise SystemExit(f"selected adapter is unavailable for {run_id}")
+        adapters[category] = run_id
 
     shutil.rmtree(STAGING, ignore_errors=True)
     STAGING.mkdir(parents=True)
@@ -51,22 +68,12 @@ def build(runs_dir: Path, notes_path: Path, card_path: Path) -> list[str]:
         if Path("data", extra).is_dir():
             shutil.copytree(Path("data", extra), STAGING / "data" / extra)
 
-    runs = sorted(p.name for p in runs_dir.iterdir() if (p / "run.json").is_file())
-    missing = [r for r in runs if r not in notes]
-    if missing:
-        raise SystemExit(f"runs without a status in {notes_path}: {missing}")
     rows = ["| Run | Stage | Status | Commit | Note |", "|---|---|---|---|---|"]
-    adapters: list[tuple[str, str]] = []
     for run_id in runs:
         shutil.copytree(
             runs_dir / run_id, STAGING / "runs" / run_id, ignore=shutil.ignore_patterns("adapter")
         )
         meta = json.loads((runs_dir / run_id / "run.json").read_text())
-        adapter = runs_dir / run_id / "adapter"
-        if adapter.is_dir() and notes[run_id]["status"] == "result":
-            # Released adapters live at adapters/<stage>/ (load with subfolder=...).
-            shutil.copytree(adapter, STAGING / "adapters" / meta["stage"])
-            adapters.append((meta["stage"], run_id))
         commit = (meta.get("git") or {}).get("commit") or ""
         dirty = " (uncommitted changes)" if (meta.get("git") or {}).get("dirty") else ""
         n = notes[run_id]
@@ -74,6 +81,8 @@ def build(runs_dir: Path, notes_path: Path, card_path: Path) -> list[str]:
             f"| `{run_id}` | {meta.get('stage', '')} | {n['status']} | "
             f"`{commit[:8]}`{dirty} | {n['note']} |"
         )
+    for category, run_id in adapters.items():
+        shutil.copytree(runs_dir / run_id / "adapter", STAGING / "adapters" / category)
     (STAGING / "runs" / "INDEX.md").write_text(
         "# Runs\n\nStatus: **current** is the run behind the committed artifacts; **superseded** "
         "runs used an earlier version of the pipeline; **pipeline-check** runs test the code path "
@@ -117,7 +126,7 @@ def main() -> None:
         repo_type="model",
         folder_path=str(STAGING),
         commit_message="Sync data, reviews and runs",
-        delete_patterns=["data/**", "reviews/**", "runs/**", "adapters/**"],
+        delete_patterns=["data/**", "reviews/**", "runs/**"],
     )
     info = api.model_info(args.repo)
     n_files = len(info.siblings)

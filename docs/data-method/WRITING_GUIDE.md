@@ -1,4 +1,4 @@
-# Writing guide: question twins for SFT v4
+# Writing guide for question twins
 
 This guide is given, unchanged, to every writer (an AI agent working from the chart image and its
 data table). Its output is checked by a separate verifier that does not see the intended labels

@@ -1,7 +1,7 @@
 # Guide: the "needs" text for existing ChartQA questions
 
-In SFT v4 every training reply starts with `"needs"`: what the question asks for. For the
-questions written for SFT v4, the writer gives it. For existing ChartQA questions in the training
+In the question-twin experiment every training reply starts with `"needs"`: what the question asks
+for. For newly written questions, the writer gives it. For existing ChartQA questions in the training
 mix, an AI agent writes it from the question alone, following this guide. The chart is not needed:
 `needs` restates the question, it does not answer it.
 

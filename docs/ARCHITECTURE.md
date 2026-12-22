@@ -20,7 +20,7 @@ A record identifies the chart and question, carries the reference answers for sc
 | Evidence | A series, category, and value from the chart |
 | Scoring | Relaxed answer matching, exact-year normalized matching, correct and false refusals, unsupported answers, and evidence accuracy |
 
-Base and adapted comparisons fix the prompt version, decoding options, score definitions, and case IDs. Evidence accuracy uses the labeled subset. [Evaluation settings](../configs/sft_v2_test.yaml) specify the checkpoint and generation options. The [authoring and verification guides](data-method/) document the data preparation for SFT v4.
+Base and adapted comparisons fix the prompt version, decoding options, score definitions, and case IDs. Evidence accuracy uses the labeled subset. [Evaluation settings](../configs/sft_v2_test.yaml) specify the selected SFT checkpoint and generation options. The [authoring and verification guides](data-method/) document the question-twin training experiment.
 
 ## Inference and serving
 

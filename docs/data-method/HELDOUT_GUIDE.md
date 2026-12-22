@@ -1,8 +1,7 @@
 # Guide: more held-out questions of the two kinds never trained on
 
-SFT v4 trains on six kinds of unanswerable question (`WRITING_GUIDE.md`). Two kinds are kept out
-of training entirely, so that the evaluation can show whether abstention carries over to kinds the
-model never practised:
+The question-twin training mix covers six kinds of unanswerable question (`WRITING_GUIDE.md`).
+Two kinds are held out to measure whether the model abstains on question types outside its training mix:
 
 | Kind | What it asks | Example |
 |---|---|---|
