@@ -4,6 +4,11 @@ artifacts/
 *.bin
 *.pt
 *.ckpt
+*.onnx
+*.parquet
+*.arrow
+*.jsonl
+*.csv
 
 # Python
 __pycache__/
@@ -25,8 +30,8 @@ kaggle.json
 .vscode/
 .idea/
 
-# Data, model weights and results live on Hugging Face, not here (scripts/sync_hf.py).
-data/
+# Project datasets and generated artifacts
+/data/
 
 # Assistant session exports and transcripts: local only, never pushed.
 .claude/

@@ -1,16 +1,17 @@
 """Sync everything the project creates to its Hugging Face repo (one repo for model and data).
 
-    uv run python scripts/sync_hf.py --repo USER/vlm-grounded-chart-qa [--dry-run]
+    uv run python scripts/sync_hf.py --repo USER/vlm-grounded-chart-qa \
+        --card PATH_TO_MODEL_CARD --notes PATH_TO_RUN_NOTES [--dry-run]
 
 Uploads:
-    README.md        repo card (from hf/README.md)
+    README.md        repo card (from --card)
     data/            probes, evidence labels, split manifest, audit, data card
     data/dpo/        DPO pool, preference pairs and their summaries (from data/dpo/)
     data/charts/     chart descriptions (prompt/v4 replies start with them)
     data/heldout/    varied written unanswerable questions (val and test only)
     data/eval/       ID lists for targeted evaluations
     reviews/         manual review records (from data/reviews/)
-    runs/<run_id>/   every run in artifacts/runs with a status in hf/run_notes.yaml
+    runs/<run_id>/   every run in artifacts/runs with a status in --notes
     runs/INDEX.md    run status table
     adapters/<stage>/ adapters from runs whose status is `result`
 
@@ -35,10 +36,13 @@ STAGING = Path("artifacts/hf_repo")
 FORBIDDEN = re.compile(r"KGAT_[A-Za-z0-9]+|hf_[A-Za-z0-9]{20,}|/Users/[^/\s\"']+")
 
 
-def build(runs_dir: Path, notes_path: Path) -> list[str]:
+def build(runs_dir: Path, notes_path: Path, card_path: Path) -> list[str]:
+    card = card_path.read_bytes()
+    notes = yaml.safe_load(notes_path.read_text()) or {}
+
     shutil.rmtree(STAGING, ignore_errors=True)
     STAGING.mkdir(parents=True)
-    shutil.copy("hf/README.md", STAGING / "README.md")
+    (STAGING / "README.md").write_bytes(card)
     counts = export_data(
         Path("artifacts/data/chartqa/examples.jsonl"), Path("data/manifests"), STAGING / "data"
     )
@@ -47,7 +51,6 @@ def build(runs_dir: Path, notes_path: Path) -> list[str]:
         if Path("data", extra).is_dir():
             shutil.copytree(Path("data", extra), STAGING / "data" / extra)
 
-    notes = yaml.safe_load(notes_path.read_text()) or {}
     runs = sorted(p.name for p in runs_dir.iterdir() if (p / "run.json").is_file())
     missing = [r for r in runs if r not in notes]
     if missing:
@@ -95,11 +98,12 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--repo", required=True)
     ap.add_argument("--runs", type=Path, default=Path("artifacts/runs"))
-    ap.add_argument("--notes", type=Path, default=Path("hf/run_notes.yaml"))
+    ap.add_argument("--notes", type=Path, required=True, help="local run status notes in YAML")
+    ap.add_argument("--card", type=Path, required=True, help="local model card in Markdown")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
 
-    build(args.runs, args.notes)
+    build(args.runs, args.notes, args.card)
     scan()
     if args.dry_run:
         print(f"dry run: staged in {STAGING}, nothing uploaded")
