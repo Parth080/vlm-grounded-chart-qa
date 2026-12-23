@@ -75,10 +75,32 @@ def mark_pareto(results: list[dict]) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--config", required=True, type=Path)
-    ap.add_argument("--caps", type=int, nargs="+", default=[128, 256, 512])
-    ap.add_argument("--batch-sizes", type=int, nargs="+", default=[1, 4])
-    ap.add_argument("--per-slice", type=int, default=12)
+    ap.add_argument(
+        "--config",
+        required=True,
+        type=Path,
+        help="evaluation config; the sweep overrides its visual-token cap and batch size",
+    )
+    ap.add_argument(
+        "--caps",
+        type=int,
+        nargs="+",
+        default=[128, 256, 512],
+        help="visual-token caps per image to compare",
+    )
+    ap.add_argument(
+        "--batch-sizes",
+        type=int,
+        nargs="+",
+        default=[1, 4],
+        help="batch sizes to compare; every cap runs at every batch size",
+    )
+    ap.add_argument(
+        "--per-slice",
+        type=int,
+        default=12,
+        help="questions drawn from each evaluation slice, identical across settings",
+    )
     ap.add_argument("--setting-timeout", type=float, default=450, help="seconds per setting")
     args = ap.parse_args()
     if min(*args.caps, *args.batch_sizes, args.per_slice, args.setting_timeout) <= 0:

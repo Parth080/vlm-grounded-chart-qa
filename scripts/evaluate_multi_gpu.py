@@ -29,7 +29,12 @@ from groundedqa.schema import Prediction, write_jsonl
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--config", required=True, type=Path)
+    ap.add_argument(
+        "--config",
+        required=True,
+        type=Path,
+        help="evaluation config, sharded across the available GPUs",
+    )
     ap.add_argument("--gpus", type=int, default=None, help="default: all visible CUDA devices")
     args = ap.parse_args()
     if args.gpus is None:

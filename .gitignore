@@ -19,10 +19,11 @@ __pycache__/
 .ruff_cache/
 .mypy_cache/
 
-# Secrets and local env
+# Secrets and local env. The committed template carries placeholders only.
 .env
 env
 .env.*
+!.env.example
 kaggle.json
 
 # OS / editors

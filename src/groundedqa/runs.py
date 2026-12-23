@@ -82,12 +82,11 @@ class Run:
         self.finish("failed" if exc is not None else "completed")
 
     def finish(self, status: str) -> Path:
-        import resource
-        import sys as _sys
+        import resource  # Unix only, and not needed until a run ends.
 
         rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss  # KiB on Linux, bytes on macOS
         self.data["host_peak_rss_gb"] = round(
-            rss / (2**30 if _sys.platform == "darwin" else 2**20), 2
+            rss / (2**30 if sys.platform == "darwin" else 2**20), 2
         )
         self.data["status"] = status
         self.data["finished_at"] = _now()

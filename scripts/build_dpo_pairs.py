@@ -21,7 +21,12 @@ from groundedqa.inference import load_split
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--config", required=True, type=Path)
+    ap.add_argument(
+        "--config",
+        required=True,
+        type=Path,
+        help="DPO config naming the examples and the output pair file",
+    )
     ap.add_argument("--replies", required=True, type=Path, help="the pool-generation run folder")
     args = ap.parse_args()
     _, cfg = load_config(args.config)

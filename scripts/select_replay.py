@@ -42,10 +42,27 @@ PROBES = {
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--examples", default="artifacts/data/chartqa/examples.jsonl")
-    ap.add_argument("--manifest", default="data/manifests/chartqa_splits.csv")
-    ap.add_argument("--seen", default="artifacts/runs/sft-v2-20261220T174348Z/train_ids.txt")
-    ap.add_argument("--out", type=Path, default=Path("artifacts/written"))
+    ap.add_argument(
+        "--examples",
+        default="artifacts/data/chartqa/examples.jsonl",
+        help="canonical ChartQA records from prepare_chartqa.py",
+    )
+    ap.add_argument(
+        "--manifest",
+        default="data/manifests/chartqa_splits.csv",
+        help="split manifest, used to drop charts excluded for leakage",
+    )
+    ap.add_argument(
+        "--seen",
+        default="artifacts/runs/sft-v2-20261220T174348Z/train_ids.txt",
+        help="IDs an earlier run already trained on; replay is drawn from the rest",
+    )
+    ap.add_argument(
+        "--out",
+        type=Path,
+        default=Path("artifacts/written"),
+        help="where to write the selected replay IDs",
+    )
     args = ap.parse_args()
 
     rng = random.Random(SEED)

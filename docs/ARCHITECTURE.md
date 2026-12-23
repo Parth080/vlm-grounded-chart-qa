@@ -62,7 +62,7 @@ The [streaming client](../scripts/benchmark_serving.py) measures request latency
 
 ## Reproduction entry points
 
-Install the project dependencies as described in the [README](../README.md#setup). Request access to the [gated artifact repository](https://huggingface.co/Parth0124/vlm-grounded-chart-qa) for the selected checkpoint, reviewed probe files, and original run manifests. Obtain source chart images from their upstream releases. Set `DATA_DIR` and place the inputs at the paths in the chosen configuration.
+The [README quickstart](../README.md#running-it-yourself) fetches the public ChartQA release, builds the canonical records and probes, and runs the training path locally; none of it needs the gated repository. Request access to the [gated artifact repository](https://huggingface.co/Parth0124/vlm-grounded-chart-qa) only for the trained adapters, reviewed probe files, and original run manifests. Configs refer to inputs through `${DATA_DIR}`, so one config runs unchanged on a local checkout, a Kaggle kernel (`/tmp`) or a Modal volume (`/vol`); set it to `artifacts` locally.
 
 | Task | Entry point |
 | --- | --- |

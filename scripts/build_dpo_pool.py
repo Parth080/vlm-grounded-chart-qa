@@ -21,7 +21,12 @@ from groundedqa.inference import load_split
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--config", required=True, type=Path)
+    ap.add_argument(
+        "--config",
+        required=True,
+        type=Path,
+        help="DPO config; its training questions are excluded from the pool",
+    )
     args = ap.parse_args()
     _, cfg = load_config(args.config)
     p = cfg["pool"]
@@ -36,7 +41,8 @@ def main() -> None:
         n_probe_like=p["n_probe_like"],
         seed=p["seed"],
     )
-    assert not any(e.example_id in exclude for e in pool)
+    if leaked := sorted(e.example_id for e in pool if e.example_id in exclude):
+        raise SystemExit(f"pool overlaps the SFT training set: {leaked[:5]}")
     out = Path(p["ids_file"])
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text("\n".join(e.example_id for e in pool) + "\n")

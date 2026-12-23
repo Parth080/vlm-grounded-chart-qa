@@ -67,7 +67,12 @@ def reference_logps(model, collator, pairs, cache: Path, key: dict) -> dict[str,
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--config", required=True, type=Path)
+    ap.add_argument(
+        "--config",
+        required=True,
+        type=Path,
+        help="DPO config (see configs/dpo_v1.yaml); names the base, adapter and pair file",
+    )
     ap.add_argument("--max-pairs", type=int, help="use only the first N pairs (smoke tests)")
     args = ap.parse_args()
     cfg_bytes, cfg = load_config(args.config)

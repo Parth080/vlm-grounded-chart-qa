@@ -8,6 +8,7 @@ dependencies = [
     "datasets",
     "huggingface-hub",
     "numpy",
+    "pandas",
     "pillow",
     "pyyaml",
 ]
@@ -22,6 +23,12 @@ train = [
     "torchvision",
     "transformers",
     "trl",
+]
+
+# The text-only shortcut check: a diagnostic, not part of training or evaluation.
+analysis = [
+    "scikit-learn",
+    "scipy",
 ]
 
 [dependency-groups]

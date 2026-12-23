@@ -105,11 +105,20 @@ def scan() -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--repo", required=True)
-    ap.add_argument("--runs", type=Path, default=Path("artifacts/runs"))
+    ap.add_argument("--repo", required=True, help="target Hugging Face repo id, as owner/name")
+    ap.add_argument(
+        "--runs",
+        type=Path,
+        default=Path("artifacts/runs"),
+        help="local run directories to upload",
+    )
     ap.add_argument("--notes", type=Path, required=True, help="local run status notes in YAML")
     ap.add_argument("--card", type=Path, required=True, help="local model card in Markdown")
-    ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="list what would be uploaded and run the privacy scan, without uploading",
+    )
     args = ap.parse_args()
 
     build(args.runs, args.notes, args.card)

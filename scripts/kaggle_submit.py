@@ -147,11 +147,19 @@ def push_kernel(
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("action", choices=["submit", "status", "fetch"])
+    ap.add_argument(
+        "action",
+        choices=["submit", "status", "fetch"],
+        help="submit a kernel, poll its status, or download its outputs",
+    )
     ap.add_argument("--user", required=True, help="Kaggle username")
     ap.add_argument("--job", required=True, help="short job name, e.g. eval-smoke")
     ap.add_argument("--config", nargs="+", help="config(s) for --script, run in order (submit)")
-    ap.add_argument("--script", default="scripts/evaluate.py")
+    ap.add_argument(
+        "--script",
+        default="scripts/evaluate.py",
+        help="repository script the kernel runs",
+    )
     ap.add_argument("--timeout", type=int, default=3 * 3600, help="kernel time limit, seconds")
     ap.add_argument("--extra", nargs="*", default=[], help="extra pinned libraries, e.g. peft trl")
     ap.add_argument(

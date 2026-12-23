@@ -157,8 +157,18 @@ def check_unit(unit: dict, task: dict, cards: dict, verdicts: dict) -> tuple[dic
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--work", type=Path, default=Path("artifacts/written"))
-    ap.add_argument("--out", type=Path, default=Path("data/written"))
+    ap.add_argument(
+        "--work",
+        type=Path,
+        default=Path("artifacts/written"),
+        help="working directory holding the written units and verifier verdicts",
+    )
+    ap.add_argument(
+        "--out",
+        type=Path,
+        default=Path("data/written"),
+        help="where to write the kept units and the rejection record",
+    )
     args = ap.parse_args()
 
     tasks = {t["unit_id"]: t for t in map(json.loads, (args.work / "tasks.jsonl").open())}

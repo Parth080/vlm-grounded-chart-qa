@@ -1,8 +1,10 @@
 """Shortcut check: how much of each probe type can be spotted from the question text alone.
 
-    uv run --with scikit-learn --with scipy python scripts/shortcut_check.py [--runs RUN_DIR ...]
+    uv sync --extra analysis
+    uv run python scripts/shortcut_check.py [--runs RUN_DIR ...]
 
-scikit-learn is not a project dependency (only this analysis uses it), so it is added per run.
+scikit-learn and scipy are in the optional `analysis` extra: only this diagnostic needs them, so
+training and evaluation install without them.
 
 A text-only classifier (TF-IDF over words and characters, logistic regression) never sees the
 chart. It is trained on the train split to tell probes from real questions, using the probe types
@@ -72,9 +74,25 @@ def row(run_id, slice_, metric, num, den):
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--examples", type=Path, default=Path("artifacts/data/chartqa/examples.jsonl"))
-    ap.add_argument("--manifest", type=Path, default=Path("data/manifests/chartqa_splits.csv"))
-    ap.add_argument("--runs", type=Path, nargs="*", default=[])
+    ap.add_argument(
+        "--examples",
+        type=Path,
+        default=Path("artifacts/data/chartqa/examples.jsonl"),
+        help="canonical ChartQA records from prepare_chartqa.py",
+    )
+    ap.add_argument(
+        "--manifest",
+        type=Path,
+        default=Path("data/manifests/chartqa_splits.csv"),
+        help="split manifest, used to drop charts excluded for leakage",
+    )
+    ap.add_argument(
+        "--runs",
+        type=Path,
+        nargs="*",
+        default=[],
+        help="evaluation run directories to score on the wording-separated slices",
+    )
     args = ap.parse_args()
 
     train = load_split(args.examples, args.manifest, "train")

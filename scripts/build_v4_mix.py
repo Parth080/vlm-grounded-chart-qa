@@ -62,12 +62,39 @@ def evidence_clause(ex) -> str:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--examples", default="artifacts/data/chartqa/examples.jsonl")
-    ap.add_argument("--manifest", default="data/manifests/chartqa_splits.csv")
-    ap.add_argument("--summaries", default="data/charts/chart_summaries.jsonl")
-    ap.add_argument("--written", type=Path, default=Path("data/written/written_train.jsonl"))
-    ap.add_argument("--work", type=Path, default=Path("artifacts/written"))
-    ap.add_argument("--out", type=Path, default=Path("data/checks"))
+    ap.add_argument(
+        "--examples",
+        default="artifacts/data/chartqa/examples.jsonl",
+        help="canonical ChartQA records from prepare_chartqa.py",
+    )
+    ap.add_argument(
+        "--manifest",
+        default="data/manifests/chartqa_splits.csv",
+        help="split manifest, used to drop charts excluded for leakage",
+    )
+    ap.add_argument(
+        "--summaries",
+        default="data/charts/chart_summaries.jsonl",
+        help="chart descriptions used to build each reply's chart_has text",
+    )
+    ap.add_argument(
+        "--written",
+        type=Path,
+        default=Path("data/written/written_train.jsonl"),
+        help="verified question twins from assemble_written.py",
+    )
+    ap.add_argument(
+        "--work",
+        type=Path,
+        default=Path("artifacts/written"),
+        help="working directory holding the replay selection",
+    )
+    ap.add_argument(
+        "--out",
+        type=Path,
+        default=Path("data/checks"),
+        help="where to write the training mix, its ID list and the check texts",
+    )
     args = ap.parse_args()
 
     train = {e.example_id: e for e in load_split(args.examples, args.manifest, "train")}

@@ -33,7 +33,12 @@ from groundedqa.schema import Prediction, write_jsonl
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--config", required=True, type=Path)
+    ap.add_argument(
+        "--config",
+        required=True,
+        type=Path,
+        help="evaluation config (see configs/); names the model, adapter, split and prompt",
+    )
     ap.add_argument("--shard", default="0/1", help="K/N: evaluate every N-th example from K")
     ap.add_argument("--run-dir-file", type=Path, help="write the run directory path here")
     args = ap.parse_args()

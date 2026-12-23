@@ -24,8 +24,18 @@ from groundedqa.schema import Prediction, read_examples, write_jsonl
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--run", required=True, type=Path)
-    ap.add_argument("--examples", type=Path, default=Path("artifacts/data/chartqa/examples.jsonl"))
+    ap.add_argument(
+        "--run",
+        required=True,
+        type=Path,
+        help="run directory to rescore in place, from artifacts/runs/",
+    )
+    ap.add_argument(
+        "--examples",
+        type=Path,
+        default=Path("artifacts/data/chartqa/examples.jsonl"),
+        help="canonical records holding the reference answers",
+    )
     args = ap.parse_args()
 
     src = json.loads((args.run / "run.json").read_text())

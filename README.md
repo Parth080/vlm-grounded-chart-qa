@@ -1,5 +1,7 @@
 # Grounded Chart QA
 
+[![CI](https://github.com/Parth080/vlm-grounded-chart-qa/actions/workflows/ci.yml/badge.svg)](https://github.com/Parth080/vlm-grounded-chart-qa/actions/workflows/ci.yml)
+
 Can a small vision-language model tell you when a chart *cannot* answer your question?
 
 This study fine-tunes **Qwen3-VL-2B-Instruct** to answer questions about chart images, cite the values it read, and abstain when the chart does not support an answer. It covers QLoRA fine-tuning, held-out and external evaluation, and serving on a single NVIDIA T4.
@@ -79,14 +81,56 @@ Both engines used the same nine held-out questions on eight charts at each concu
 
 ## Setup
 
-Use Python 3.13 and [uv](https://docs.astral.sh/uv/).
+Python 3.13 and [uv](https://docs.astral.sh/uv/).
 
 ```bash
-uv sync
-uv run pytest
+uv sync        # core library
+uv run pytest  # 221 tests on synthetic chart fixtures, no network, no model download
 ```
 
-Install model dependencies with `uv sync --extra train`. Reproducing the selected-checkpoint evaluation requires approved access to the gated Hugging Face repository.
+Two optional extras: `uv sync --extra train` adds torch, transformers and peft for loading
+and training the model, and `uv sync --extra analysis` adds scikit-learn and scipy for the
+text-only shortcut check. Note that `uv sync --extra X` *replaces* the installed extras, so
+pass every extra you want in one command.
+
+Copy `.env.example` to `.env` only if you intend to use the Modal or Kaggle runners or publish
+artifacts; none of it is needed for anything below.
+
+## Running it yourself
+
+The trained adapters live in the gated repository, but the pipeline itself runs end to end on
+the public upstream release, with no access request and no GPU.
+
+**1. Fetch ChartQA** (public, GPL-3.0, about 1 GB):
+
+```bash
+uv run python -c "from huggingface_hub import hf_hub_download; \
+hf_hub_download('ahmed-masry/ChartQA', 'ChartQA Dataset.zip', \
+repo_type='dataset', local_dir='artifacts/raw/chartqa')"
+unzip -q "artifacts/raw/chartqa/ChartQA Dataset.zip" -d artifacts/raw/chartqa
+```
+
+**2. Build the canonical records, split manifest and probes:**
+
+```bash
+uv run python scripts/prepare_chartqa.py --root "artifacts/raw/chartqa/ChartQA Dataset"
+```
+
+This converts 32,719 questions over 20,882 charts, runs the cross-split leakage audit, and
+generates the answerability probes. It writes `artifacts/data/chartqa/examples.jsonl`, the
+manifest under `data/manifests/`, and a run record under `artifacts/runs/`.
+
+**3. Check the training path on your own machine** (CPU or Apple MPS, no 4-bit, about 30
+seconds — it verifies batching, answer-only label masking, LoRA setup and checkpoint resume
+rather than producing a usable model):
+
+```bash
+uv sync --extra train
+uv run python scripts/train_sft.py --config configs/sft_smoke_local.yaml
+```
+
+Every script takes `--help`. The real runs use the same entry points with a T4 config, listed
+with their recipes in the [methodology](docs/ARCHITECTURE.md#reproduction-entry-points).
 
 ## Repository guide
 
@@ -97,6 +141,8 @@ Install model dependencies with `uv sync --extra train`. Reproducing the selecte
 | [scripts/](scripts/) | Training, evaluation, resolution sweep, and serving entry points |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Methodology and reproduction guide |
 | [tests/](tests/) | Unit tests with synthetic chart fixtures |
+| [.github/workflows/](.github/workflows/) | CI: lint, formatting and tests on every push |
+| [.env.example](.env.example) | Template for the optional runner and publishing credentials |
 
 Some model-specific tests require the pinned processor or training dependencies in the local environment.
 

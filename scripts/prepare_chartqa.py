@@ -241,8 +241,18 @@ def apply_reviews(made: list) -> list:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--root", required=True, type=Path, help="unpacked 'ChartQA Dataset' folder")
-    ap.add_argument("--out", type=Path, default=Path("artifacts/data/chartqa"))
-    ap.add_argument("--manifests", type=Path, default=Path("data/manifests"))
+    ap.add_argument(
+        "--out",
+        type=Path,
+        default=Path("artifacts/data/chartqa"),
+        help="where to write examples.jsonl and the prepared images",
+    )
+    ap.add_argument(
+        "--manifests",
+        type=Path,
+        default=Path("data/manifests"),
+        help="where to write the split manifest and leakage audit",
+    )
     args = ap.parse_args()
 
     with Run(

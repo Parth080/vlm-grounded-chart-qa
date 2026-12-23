@@ -199,10 +199,30 @@ def pairs_for(kind: str, cards: list[dict], rng: random.Random) -> list[tuple[di
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--root", type=Path, default=Path("artifacts/raw/chartqa/ChartQA Dataset"))
-    ap.add_argument("--summaries", type=Path, default=Path("data/charts/chart_summaries.jsonl"))
-    ap.add_argument("--out", type=Path, default=Path("artifacts/written/tasks.jsonl"))
-    ap.add_argument("--cards", type=Path, default=Path("artifacts/written/cards.jsonl"))
+    ap.add_argument(
+        "--root",
+        type=Path,
+        default=Path("artifacts/raw/chartqa/ChartQA Dataset"),
+        help="unpacked ChartQA release, for the chart images and tables",
+    )
+    ap.add_argument(
+        "--summaries",
+        type=Path,
+        default=Path("data/charts/chart_summaries.jsonl"),
+        help="chart descriptions used to pair a chart with a similar one",
+    )
+    ap.add_argument(
+        "--out",
+        type=Path,
+        default=Path("artifacts/written/tasks.jsonl"),
+        help="where to write the writing tasks, one chart pair each",
+    )
+    ap.add_argument(
+        "--cards",
+        type=Path,
+        default=Path("artifacts/written/cards.jsonl"),
+        help="where to write the per-task chart cards shown to the writer",
+    )
     args = ap.parse_args()
 
     rows = [json.loads(line) for line in args.summaries.open(encoding="utf-8")]

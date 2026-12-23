@@ -40,9 +40,24 @@ def render_case(case: dict, output: Path, index: int) -> str:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--run", type=Path, required=True)
-    ap.add_argument("--examples", type=Path, default=Path("artifacts/data/chartqa/examples.jsonl"))
-    ap.add_argument("--images", type=Path, default=Path("artifacts/raw/chartqa/ChartQA Dataset"))
+    ap.add_argument(
+        "--run",
+        type=Path,
+        required=True,
+        help="run directory to inspect, from artifacts/runs/",
+    )
+    ap.add_argument(
+        "--examples",
+        type=Path,
+        default=Path("artifacts/data/chartqa/examples.jsonl"),
+        help="canonical records, to show each question next to its prediction",
+    )
+    ap.add_argument(
+        "--images",
+        type=Path,
+        default=Path("artifacts/raw/chartqa/ChartQA Dataset"),
+        help="unpacked ChartQA release, to resolve each chart image path",
+    )
     mode = ap.add_mutually_exclusive_group(required=True)
     mode.add_argument("--example-id", help="print a single case as JSON")
     mode.add_argument("--html", type=Path, help="write an interactive local case viewer")

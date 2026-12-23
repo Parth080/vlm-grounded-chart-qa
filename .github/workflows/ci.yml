@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      # The `train` extra is left out on purpose: it pulls CUDA wheels that take
+      # minutes to fetch, and the tests needing them are guarded by
+      # `pytest.importorskip` and a locally cached Qwen3-VL processor, so they
+      # skip cleanly here. Everything else - parsing, scoring, leakage, probe
+      # and data-build logic - runs on synthetic fixtures with no network.
+      - name: Install dependencies
+        run: uv sync --extra analysis
+
+      - name: Lint
+        run: uv run ruff check .
+
+      - name: Check formatting
+        run: uv run ruff format --check .
+
+      - name: Test
+        run: uv run pytest -q

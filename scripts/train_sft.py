@@ -65,7 +65,12 @@ def fetch_hub(repo: str, path: str, output_dir: Path) -> Path | None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--config", required=True, type=Path)
+    ap.add_argument(
+        "--config",
+        required=True,
+        type=Path,
+        help="training config (see configs/sft_v2.yaml): model, data mix and LoRA settings",
+    )
     ap.add_argument(
         "--stop-after-step",
         type=int,

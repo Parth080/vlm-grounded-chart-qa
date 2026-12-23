@@ -144,9 +144,14 @@ def main() -> None:
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("status")
     c = sub.add_parser("check")
-    c.add_argument("--job-hours", type=float, required=True)
+    c.add_argument(
+        "--job-hours",
+        type=float,
+        required=True,
+        help="expected GPU hours of the job being checked against the cap",
+    )
     w = sub.add_parser("watch")
-    w.add_argument("--every-min", type=float, default=10)
+    w.add_argument("--every-min", type=float, default=10, help="minutes between spend checks")
     args = ap.parse_args()
     load_dotenv()
     cap = cap_usd()

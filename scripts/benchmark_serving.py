@@ -73,13 +73,38 @@ def completion(url: str, data: bytes, timeout: float) -> dict:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--config", required=True, type=Path)
-    ap.add_argument("--engine", required=True, choices=("vllm", "sglang"))
+    ap.add_argument(
+        "--config",
+        required=True,
+        type=Path,
+        help="config naming the examples and prompt to send",
+    )
+    ap.add_argument(
+        "--engine",
+        required=True,
+        choices=("vllm", "sglang"),
+        help="which server is already running at --url; recorded in the results",
+    )
     ap.add_argument("--model", required=True, help="model or adapter name registered with the API")
-    ap.add_argument("--url", default="http://127.0.0.1:30000/v1/chat/completions")
-    ap.add_argument("--concurrency", nargs="+", type=int, default=[1, 4])
-    ap.add_argument("--per-slice", type=int, default=2)
-    ap.add_argument("--timeout", type=float, default=90)
+    ap.add_argument(
+        "--url",
+        default="http://127.0.0.1:30000/v1/chat/completions",
+        help="OpenAI-compatible chat completions endpoint of the running server",
+    )
+    ap.add_argument(
+        "--concurrency",
+        nargs="+",
+        type=int,
+        default=[1, 4],
+        help="in-flight request counts to measure, one pass each",
+    )
+    ap.add_argument(
+        "--per-slice",
+        type=int,
+        default=2,
+        help="questions drawn from each evaluation slice",
+    )
+    ap.add_argument("--timeout", type=float, default=90, help="seconds per timed request")
     ap.add_argument("--warmup-timeout", type=float, help="timeout for the untimed first request")
     args = ap.parse_args()
     warmup_timeout = args.timeout if args.warmup_timeout is None else args.warmup_timeout

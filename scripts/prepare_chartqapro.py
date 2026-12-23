@@ -42,13 +42,36 @@ def main() -> None:
     import pandas as pd
 
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--parquet", type=Path, required=True)
     ap.add_argument(
-        "--chartqa-root", type=Path, default=Path("artifacts/raw/chartqa/ChartQA Dataset")
+        "--parquet",
+        type=Path,
+        required=True,
+        help="ChartQAPro test parquet from the upstream release",
     )
-    ap.add_argument("--images", type=Path, default=Path("artifacts/raw/chartqapro/images"))
-    ap.add_argument("--out", type=Path, default=Path("artifacts/data/chartqapro"))
-    ap.add_argument("--manifest", type=Path, default=Path("data/manifests/chartqapro_splits.csv"))
+    ap.add_argument(
+        "--chartqa-root",
+        type=Path,
+        default=Path("artifacts/raw/chartqa/ChartQA Dataset"),
+        help="unpacked ChartQA release, used to drop charts that appear in both datasets",
+    )
+    ap.add_argument(
+        "--images",
+        type=Path,
+        default=Path("artifacts/raw/chartqapro/images"),
+        help="where to write the chart images extracted from the parquet",
+    )
+    ap.add_argument(
+        "--out",
+        type=Path,
+        default=Path("artifacts/data/chartqapro"),
+        help="where to write the canonical examples.jsonl",
+    )
+    ap.add_argument(
+        "--manifest",
+        type=Path,
+        default=Path("data/manifests/chartqapro_splits.csv"),
+        help="where to write the split manifest",
+    )
     args = ap.parse_args()
 
     parquet_sha = sha256_bytes(args.parquet.read_bytes())
