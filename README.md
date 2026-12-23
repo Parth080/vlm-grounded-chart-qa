@@ -85,8 +85,11 @@ Python 3.13 and [uv](https://docs.astral.sh/uv/).
 
 ```bash
 uv sync        # core library
-uv run pytest  # 221 tests on synthetic chart fixtures, no network, no model download
+uv run pytest  # 200 pass on synthetic chart fixtures; no network, no model download
 ```
+
+The 21 skipped tests need `--extra train` and a locally cached Qwen3-VL processor; they
+skip cleanly without it.
 
 Two optional extras: `uv sync --extra train` adds torch, transformers and peft for loading
 and training the model, and `uv sync --extra analysis` adds scikit-learn and scipy for the
